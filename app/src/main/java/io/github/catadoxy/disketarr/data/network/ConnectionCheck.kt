@@ -76,6 +76,12 @@ internal fun connectionErrorMessage(outcome: ConnectionCheck.Outcome.Failed): St
         "Floppy answered HTTP 404 for /api/v1/. Check that the base URL points at your " +
             "Floppy instance (not a reverse-proxy path or the login page)."
 
+    outcome.code == -1 && outcome.transportError.isTlsTrustFailure() ->
+        "Could not verify the server's TLS certificate. If Floppy uses a self-signed " +
+            "certificate or a private CA, install that CA on this device " +
+            "(Settings -> Security -> Encryption & credentials -> Install a certificate " +
+            "-> CA certificate), then try again."
+
     outcome.code == -1 ->
         "Could not reach the server" +
             (outcome.transportError?.let { ": $it" } ?: ".") +
@@ -86,4 +92,18 @@ internal fun connectionErrorMessage(outcome: ConnectionCheck.Outcome.Failed): St
             "intercepting /api/v1 - see the README."
 
     else -> "Server responded with HTTP ${outcome.code}."
+}
+
+/**
+ * True when OkHttp/Conscrypt could not build a trusted chain to the server's
+ * certificate. The wording differs across Android versions and OEMs, so match
+ * the stable parts instead of a single exception message: an uninstalled or
+ * untrusted private CA is the actionable case here.
+ */
+private fun String?.isTlsTrustFailure(): Boolean {
+    val text = this ?: return false
+    return text.contains("Trust anchor for certification path not found", ignoreCase = true) ||
+        text.contains("CertPathValidatorException", ignoreCase = true) ||
+        text.contains("PKIX path building failed", ignoreCase = true) ||
+        text.contains("unable to find valid certification path", ignoreCase = true)
 }

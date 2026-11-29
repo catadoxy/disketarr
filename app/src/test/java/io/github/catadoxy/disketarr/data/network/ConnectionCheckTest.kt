@@ -73,6 +73,32 @@ class ConnectionCheckTest {
         assertTrue(message, message.contains("Connection refused"))
     }
 
+    @Test
+    fun message_for_untrusted_certificate_points_at_installing_the_ca() {
+        val message = connectionErrorMessage(
+            ConnectionCheck.Outcome.Failed(
+                -1,
+                "java.security.cert.CertPathValidatorException: Trust anchor for " +
+                    "certification path not found.",
+            ),
+        )
+
+        assertTrue(message, message.contains("self-signed"))
+        assertTrue(message, message.contains("CA certificate"))
+    }
+
+    @Test
+    fun hostname_mismatch_is_not_reported_as_a_missing_ca() {
+        val message = connectionErrorMessage(
+            ConnectionCheck.Outcome.Failed(
+                -1,
+                "javax.net.ssl.SSLPeerUnverifiedException: Hostname floppy.local not verified",
+            ),
+        )
+
+        assertTrue(message, message.contains("Could not reach the server"))
+    }
+
     /**
      * Minimal [DisketarrApiService] stand-in. Only the two probe routes are
      * exercised; everything else is unreachable in these tests.

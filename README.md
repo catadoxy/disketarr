@@ -149,6 +149,7 @@ without them the app can never be updated in place again.
 ## Notes
 
 - Cleartext HTTP is enabled for self-hosted instances without TLS (see `network_security_config.xml`).
+- Self-signed HTTPS is supported: the app trusts user-installed CAs, so install the server's CA on the device (Settings → Security → Encryption & credentials → Install a certificate → CA certificate) before connecting.
 - Base URLs without a scheme default to `http://` for LAN/loopback addresses and `https://` otherwise.
 - If an external auth layer (Authelia/SSO) fronts Floppy, ensure `/api/v1/*` is reachable by mobile clients.
 - Settings includes saved server profiles, category filters, reminder lead time, and a permissions/diagnostics probe.

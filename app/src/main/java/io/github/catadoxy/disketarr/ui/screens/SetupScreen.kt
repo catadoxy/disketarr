@@ -88,7 +88,10 @@ fun SetupScreen(
             label = { Text("Server URL") },
             placeholder = { Text("192.168.1.10:8000 or https://floppy.example.com") },
             supportingText = {
-                Text("HTTP and HTTPS are supported. LAN addresses default to HTTP.")
+                Text(
+                    "HTTP and HTTPS are supported. LAN addresses default to HTTP. " +
+                        "For a self-signed HTTPS server, install its CA on the device first.",
+                )
             },
             leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
             singleLine = true,

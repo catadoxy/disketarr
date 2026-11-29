@@ -3,13 +3,25 @@
   Disketarr is self-hosted, so deployments show up in a few flavours:
 
     - https://floppy.example.com   public domain behind TLS
+    - https://192.168.1.10:8443    LAN host with a self-signed certificate
     - http://192.168.1.10:8000     plain HTTP on the LAN
     - http://100.x.y.z:8000        Tailscale address, no certificate
 
   Cleartext is permitted for every host so those plain-HTTP servers work.
-  HTTPS behaviour is left untouched: https:// requests are still validated
-  against the system trust anchors, so this does not weaken TLS.
+
+  User-installed CAs are trusted alongside the system ones. Android 7+
+  otherwise ignores a CA the user added for a private or self-signed
+  certificate, and the request fails with "Trust anchor for certification
+  path not found". Trusting the user store is what lets a self-hosted
+  deployment use its own CA without shipping a certificate in the APK.
+  The user still has to install the CA deliberately; no certificate is
+  trusted just because the app asks.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>
