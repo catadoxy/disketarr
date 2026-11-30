@@ -754,9 +754,15 @@ private fun ActionButtons(
 
 @Composable
 private fun RatingControls(detail: MediaDetail, viewModel: DetailsViewModel) {
-    val initialScore = detail.consumptions?.firstOrNull()?.score ?: detail.score ?: 0.0
-    var selectedScore by remember(detail.id, detail.mediaId, initialScore) {
-        mutableFloatStateOf(initialScore.coerceIn(0.0, 10.0).toFloat())
+    // Only the user's own score belongs here. `detail.score` is Floppy's
+    // community score, and using it as the starting point made an unrated title
+    // look rated - and made "rate" send that value back as the user's score.
+    val userScore = detail.consumptions?.firstOrNull()?.score
+    var selectedScore by remember(detail.id, detail.mediaId, userScore) {
+        mutableFloatStateOf((userScore ?: 0.0).coerceIn(0.0, 10.0).toFloat())
+    }
+    var hasScore by remember(detail.id, detail.mediaId, userScore) {
+        mutableStateOf(userScore != null)
     }
     var ratingExpanded by remember { mutableStateOf(false) }
     val tracked = !detail.consumptions.isNullOrEmpty()
@@ -772,7 +778,10 @@ private fun RatingControls(detail: MediaDetail, viewModel: DetailsViewModel) {
         ) {
             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("${formatRatingValue(selectedScore.toDouble())}/10", style = MaterialTheme.typography.labelSmall)
+            Text(
+                if (hasScore) "${formatRatingValue(selectedScore.toDouble())}/10" else "Rate",
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
 
         if (tracked) {
@@ -791,13 +800,20 @@ private fun RatingControls(detail: MediaDetail, viewModel: DetailsViewModel) {
     if (ratingExpanded) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "${formatRatingValue(selectedScore.toDouble())} / 10",
+                text = if (hasScore) {
+                    "${formatRatingValue(selectedScore.toDouble())} / 10"
+                } else {
+                    "Not rated"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(
                 value = selectedScore,
-                onValueChange = { selectedScore = it },
+                onValueChange = {
+                    selectedScore = it
+                    hasScore = true
+                },
                 valueRange = 0f..10f,
                 steps = 19,
                 onValueChangeFinished = {

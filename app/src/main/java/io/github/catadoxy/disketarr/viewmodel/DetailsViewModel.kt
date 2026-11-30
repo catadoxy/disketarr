@@ -171,6 +171,30 @@ fun buildMediaUpdateRequest(
     notes = notes,
 )
 
+/**
+ * A track request for a **new** consumption.
+ *
+ * Deliberately carries no score. `MediaDetail.score` is Floppy's community
+ * score, not the user's rating; copying it into a new consumption rated every
+ * title as soon as it was added or marked watched. A rating is only sent when
+ * the user actually picks one.
+ */
+internal fun buildNewConsumptionRequest(
+    detail: MediaDetail,
+    status: Any,
+    progress: Double,
+    library: String,
+): TrackMediaRequest = buildTrackRequest(
+    mediaType = detail.mediaType,
+    source = detail.source.orEmpty(),
+    mediaId = detail.mediaId ?: detail.id?.toString().orEmpty(),
+    title = detail.title,
+    image = detail.image,
+    status = status,
+    progress = progress,
+    libraryMediaType = library,
+)
+
 @HiltViewModel
 class DetailsViewModel @Inject constructor(
     private val settingsStore: SettingsStore,
@@ -680,16 +704,11 @@ class DetailsViewModel @Inject constructor(
                 } else {
                     val response = service.trackMedia(
                         mediaType = mediaType,
-                        request = buildTrackRequest(
-                            mediaType = mediaType,
-                            source = source,
-                            mediaId = mediaId,
-                            title = detail.title,
-                            image = detail.image,
-                            score = detail.score,
+                        request = buildNewConsumptionRequest(
+                            detail = detail,
                             status = MediaStatus.COMPLETED,
                             progress = progress,
-                            libraryMediaType = library,
+                            library = library,
                         ),
                     )
                     _actionMessage.value = "Tracked${response.consumptionId?.let { " (#$it)" } ?: ""}"
@@ -780,16 +799,11 @@ class DetailsViewModel @Inject constructor(
                     }
                     val response = service.trackMedia(
                         mediaType = mediaType,
-                        request = buildTrackRequest(
-                            mediaType = mediaType,
-                            source = source,
-                            mediaId = mediaId,
-                            title = detail.title,
-                            image = detail.image,
-                            score = detail.score,
+                        request = buildNewConsumptionRequest(
+                            detail = detail,
                             status = MediaStatus.PLANNING,
                             progress = 0.0,
-                            libraryMediaType = library,
+                            library = library,
                         ),
                     )
                     _actionMessage.value = "Added to tracker${response.consumptionId?.let { " (#$it)" } ?: ""}"

@@ -1,6 +1,8 @@
 package io.github.catadoxy.disketarr.viewmodel
 
 import io.github.catadoxy.disketarr.data.model.LibraryType
+import io.github.catadoxy.disketarr.data.model.MediaDetail
+import io.github.catadoxy.disketarr.data.model.MediaStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -116,5 +118,29 @@ class DetailsViewModelTest {
 
         assertEquals(2, request.seasonNumber)
         assertEquals("anime", request.libraryMediaType)
+    }
+
+    @Test
+    fun adding_a_title_does_not_copy_floppys_community_score_into_the_users_rating() {
+        val detail = MediaDetail(
+            id = 1,
+            mediaId = "253811",
+            source = "tmdb",
+            mediaType = "tv",
+            title = "Fool Night",
+            score = 8.2, // Floppy's community score, not the user's rating.
+            maxProgress = 12,
+        )
+
+        val request = buildNewConsumptionRequest(
+            detail = detail,
+            status = MediaStatus.PLANNING,
+            progress = 0.0,
+            library = LibraryType.TV,
+        )
+
+        assertNull(request.score)
+        assertEquals("Fool Night", request.title)
+        assertEquals("tv", request.libraryMediaType)
     }
 }
