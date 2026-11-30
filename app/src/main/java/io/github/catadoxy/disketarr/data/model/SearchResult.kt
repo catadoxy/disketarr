@@ -47,6 +47,12 @@ data class SearchResult(
     /** Tracked show id for history rows, used to split history between tabs. */
     @Json(ignore = true) val showId: String? = null,
     /**
+     * True only while the widget is repainting a tap whose write is still in
+     * flight. The row stays in the list and shows "Marking watched..." rather
+     * than disappearing; the prefetched list replaces it with the next episode.
+     */
+    @Json(ignore = true) val pendingWatch: Boolean = false,
+    /**
      * Id of the tracked entry this row is.
      *
      * A history row points at it with `show.id`, which is how the history of

@@ -4,7 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -37,12 +41,40 @@ class WidgetActionReceiver : BroadcastReceiver() {
             ACTION_OPEN -> openDetails(context, intent)
             ACTION_MARK_WATCHED -> {
                 val appWidgetId = intent.getIntExtra(EXTRA_APPWIDGET_ID, -1)
-                if (appWidgetId != -1) {
-                    ShowWidgetUpdater.update(context, appWidgetId, "Marking watched…")
+                // No point hiding the row or queueing a write that cannot run:
+                // tell the user the tap did nothing and leave the row in place.
+                if (!hasNetwork(context)) {
+                    if (appWidgetId != -1) {
+                        ShowWidgetUpdater.update(
+                            context,
+                            appWidgetId,
+                            "No network connection",
+                        )
+                    }
+                    return
                 }
-                markWatched(context, intent)
+                // Register the optimistic watch before repainting, so the
+                // row can show its pending state straight away.
+                val pendingKey = markWatched(context, intent)
+                if (pendingKey != null && appWidgetId != -1) {
+                    // The row itself shows "Marking watched..."; no bottom copy.
+                    ShowWidgetUpdater.update(context, appWidgetId)
+                }
             }
         }
+    }
+
+    /**
+     * True when Android has an active default network.
+     *
+     * Deliberately does not require NET_CAPABILITY_VALIDATED: Floppy can live
+     * on a LAN with no internet access, and that is still a network the app can
+     * reach.
+     */
+    private fun hasNetwork(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        return manager.activeNetwork != null
     }
 
     private fun openDetails(context: Context, intent: Intent) {
@@ -60,16 +92,30 @@ class WidgetActionReceiver : BroadcastReceiver() {
         runCatching { context.startActivity(launch) }
     }
 
-    private fun markWatched(context: Context, intent: Intent) {
-        val source = intent.getStringExtra(EXTRA_SOURCE)?.takeIf { it.isNotBlank() } ?: return
-        val mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE)?.takeIf { it.isNotBlank() } ?: return
-        val mediaId = intent.getStringExtra(EXTRA_MEDIA_ID)?.takeIf { it.isNotBlank() } ?: return
-        val library = intent.getStringExtra(EXTRA_LIBRARY).orEmpty()
+    /**
+     * Queues the API write and returns the key registered as pending.
+     *
+     * The widget update that follows uses that key to hide the row at once;
+     * the worker removes it when the API has answered, successful or not.
+     */
+    private fun markWatched(context: Context, intent: Intent): String? {
+        val source = intent.getStringExtra(EXTRA_SOURCE)?.takeIf { it.isNotBlank() } ?: return null
+        val mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE)?.takeIf { it.isNotBlank() } ?: return null
+        val mediaId = intent.getStringExtra(EXTRA_MEDIA_ID)?.takeIf { it.isNotBlank() } ?: return null
+        val library = widgetLibrary(intent.getStringExtra(EXTRA_LIBRARY))
         val season = intent.getIntExtra(EXTRA_SEASON, -1)
         val episode = intent.getIntExtra(EXTRA_EPISODE, -1)
-        if (season < 0 || episode < 0) return
+        if (season < 0 || episode < 0) return null
+
+        val pendingKey = widgetWatchKey(source, mediaId, library, season, episode)
+        WidgetPendingWatches.add(context, pendingKey)
 
         val request = OneTimeWorkRequestBuilder<MarkWatchedWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
             .setInputData(
                 workDataOf(
                     EXTRA_SOURCE to source,
@@ -78,10 +124,18 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     EXTRA_LIBRARY to library,
                     EXTRA_SEASON to season,
                     EXTRA_EPISODE to episode,
+                    EXTRA_PENDING_KEY to pendingKey,
                 ),
             )
             .build()
-        WorkManager.getInstance(context).enqueue(request)
+        // A double tap must not send the same watch twice. KEEP leaves the
+        // already-running job alone and starts a fresh one after it finishes.
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "mark_watched_$pendingKey",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+        return pendingKey
     }
 
     companion object {
@@ -97,5 +151,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         const val EXTRA_SEASON = "season"
         const val EXTRA_EPISODE = "episode"
         const val EXTRA_APPWIDGET_ID = "appwidget_id"
+        /** Key registered with [WidgetPendingWatches] for this tap. */
+        const val EXTRA_PENDING_KEY = "pending_key"
     }
 }

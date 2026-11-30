@@ -15,6 +15,10 @@ import io.github.catadoxy.disketarr.data.network.ApiClient
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
 import io.github.catadoxy.disketarr.viewmodel.asSeasonSummaries
 import io.github.catadoxy.disketarr.viewmodel.buildTrackRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /** Marks one episode watched through Floppy, then refreshes every widget instance. */
 class MarkWatchedWorker(
@@ -33,7 +37,12 @@ class MarkWatchedWorker(
         if (season < 0 || episode < 0) return Result.failure()
 
         val settings = SettingsStore(applicationContext)
-        if (!settings.isConfigured) return Result.failure()
+        val pendingKey = inputData.getString(WidgetActionReceiver.EXTRA_PENDING_KEY)
+            ?: widgetWatchKey(source, mediaId, library, season, episode)
+        if (!settings.isConfigured) {
+            WidgetPendingWatches.remove(applicationContext, pendingKey)
+            return Result.failure()
+        }
 
         val marked = runCatching {
             val service = ApiClient.getService(settings)
@@ -51,25 +60,100 @@ class MarkWatchedWorker(
                 libraryMediaType = LibraryType.apiParam(library),
             )
         }
+
+        // Fetch the post-write list while the row is still optimistically
+        // hidden. The widget can then repaint from the cache instead of waiting
+        // for a network reload after the API has answered.
+        val cacheReady = if (marked.isSuccess) prefetchWidgets(settings) else emptySet()
+
+        // The row was hidden optimistically when the tap came in. Stop hiding
+        // it now, whether the write worked or not; on failure the refresh
+        // below brings it back with an error instead of leaving a row missing.
+        WidgetPendingWatches.remove(applicationContext, pendingKey)
+
         if (marked.isFailure) {
             toast("Could not mark watched")
             notify("Could not mark watched")
+            refreshWidgets(feedback = "Could not mark watched")
             return Result.failure()
         }
         toast("Marked watched")
         notify("Marked watched")
+        refreshWidgets(cacheReadyIds = cacheReady)
+        return Result.success()
+    }
 
+    /**
+     * Loads the post-write list into each widget's cache.
+     *
+     * Returns the widgets whose cache is ready. A widget that fails to prefetch
+     * is left to the normal network refresh - the mark itself still succeeded.
+     */
+    private suspend fun prefetchWidgets(settings: SettingsStore): Set<Int> {
         val manager = AppWidgetManager.getInstance(applicationContext)
-        val ids = manager.getAppWidgetIds(ComponentName(applicationContext, ShowWidgetProvider::class.java))
-        // Refresh more than once: the launcher rebinds the collection view
-        // lazily, and a single update right after the API call is often ignored
-        // while the app is in the background.
-        ids.forEach { ShowWidgetUpdater.update(applicationContext, it) }
+        val ids = manager.getAppWidgetIds(
+            ComponentName(applicationContext, ShowWidgetProvider::class.java),
+        )
+        if (ids.isEmpty()) return emptySet()
+
+        val started = System.currentTimeMillis()
+        val ready = coroutineScope {
+            ids.map { id ->
+                async(Dispatchers.IO) {
+                    runCatching {
+                        val config = ShowWidgetData.config(applicationContext, id)
+                        // The history list is a ~10s aggregate and does not
+                        // advance to a next episode; leave it to the normal refresh.
+                        if (config.type == "recent") {
+                            null
+                        } else {
+                            val items = ShowWidgetData.load(settings, config)
+                            ShowWidgetData.saveCache(applicationContext, id, config.type, items)
+                            id
+                        }
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull().toSet()
+        }
+        android.util.Log.d(
+            "ShowWidget",
+            "Prefetched ${ready.size}/${ids.size} widget(s) in " +
+                "${System.currentTimeMillis() - started}ms",
+        )
+        return ready
+    }
+
+    /**
+     * Refreshes every widget instance.
+     *
+     * The launcher rebinds the collection view lazily, and a single update
+     * right after the API call is often ignored while the app is in the
+     * background - hence the second pass.
+     */
+    private suspend fun refreshWidgets(
+        feedback: String? = null,
+        cacheReadyIds: Set<Int> = emptySet(),
+    ) {
+        val manager = AppWidgetManager.getInstance(applicationContext)
+        val ids = manager.getAppWidgetIds(
+            ComponentName(applicationContext, ShowWidgetProvider::class.java),
+        )
+        if (ids.isEmpty()) return
+        // One RemoteViews update, then extra collection bind passes. Re-setting
+        // the adapter on every pass makes the launcher rebuild the whole list
+        // and flash the posters.
+        ids.forEach {
+            ShowWidgetUpdater.update(
+                applicationContext,
+                it,
+                feedback,
+                preferCache = it in cacheReadyIds,
+            )
+        }
         kotlinx.coroutines.delay(1000)
         ids.forEach { manager.notifyAppWidgetViewDataChanged(it, io.github.catadoxy.disketarr.R.id.widget_list) }
         kotlinx.coroutines.delay(1000)
-        ids.forEach { ShowWidgetUpdater.update(applicationContext, it) }
-        return Result.success()
+        ids.forEach { manager.notifyAppWidgetViewDataChanged(it, io.github.catadoxy.disketarr.R.id.widget_list) }
     }
 
     private fun toast(message: String) {

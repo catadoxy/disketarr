@@ -11,9 +11,19 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
 
 object ShowWidgetUpdater {
-    fun update(context: Context, appWidgetId: Int, feedback: String? = null) {
+    fun update(
+        context: Context,
+        appWidgetId: Int,
+        feedback: String? = null,
+        preferCache: Boolean = false,
+    ) {
         val manager = AppWidgetManager.getInstance(context)
-        val prefs = context.getSharedPreferences("widget_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(ShowWidgetData.PREFS, Context.MODE_PRIVATE)
+        if (preferCache) {
+            // The worker has just written the post-write list to the cache.
+            // Have the factory render that instead of fetching it again.
+            prefs.edit().putBoolean(ShowWidgetData.useCacheOnceKey(appWidgetId), true).apply()
+        }
         val type = prefs.getString("type_$appWidgetId", "upcoming") ?: "upcoming"
         val isDark = isWidgetDark(context, appWidgetId)
         val bgOpacity = prefs.getInt("bg_$appWidgetId", 100)
@@ -25,10 +35,11 @@ object ShowWidgetUpdater {
         val titleColor = if (isDark) 0xFFFFFFFF.toInt() else 0xFF111827.toInt()
         val titleSize = if (largeFont) 18f else 16f
         val source = prefs.getString("source_$appWidgetId", "both") ?: "both"
+        val settings = runCatching { SettingsStore(context) }.getOrNull()
         // With the anime filed in the TV library there is no Anime library to
         // read, so the widget is a Shows widget whatever the stored source says.
         val animeLibraryExists = runCatching {
-            AnimeLibraryMode.hasAnimeLibrary(SettingsStore(context).animeLibraryMode)
+            AnimeLibraryMode.hasAnimeLibrary(settings?.animeLibraryMode ?: AnimeLibraryMode.ANIME)
         }.getOrDefault(true)
         val effectiveSource = if (animeLibraryExists) source else "tv"
         val title = when (type) {
@@ -50,6 +61,12 @@ object ShowWidgetUpdater {
         views.setTextViewText(R.id.widget_empty, emptyText)
         if (feedback != null) {
             views.setTextViewText(R.id.widget_feedback, feedback)
+            // Feedback is only used for failures and no-network now; the
+            // normal marking state lives in the row itself.
+            views.setTextColor(
+                R.id.widget_feedback,
+                if (isDark) 0xFFFCA5A5.toInt() else 0xFFDC2626.toInt(),
+            )
             views.setViewVisibility(R.id.widget_feedback, android.view.View.VISIBLE)
         } else {
             views.setViewVisibility(R.id.widget_feedback, android.view.View.GONE)

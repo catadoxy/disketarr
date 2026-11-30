@@ -9,22 +9,8 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import io.github.catadoxy.disketarr.R
 import io.github.catadoxy.disketarr.data.SettingsStore
-import io.github.catadoxy.disketarr.data.model.FlexStringAdapterFactory
-import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SearchResult
-import io.github.catadoxy.disketarr.data.network.ApiClient
-import io.github.catadoxy.disketarr.data.network.DisketarrApiService
-import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.Types
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import io.github.catadoxy.disketarr.viewmodel.asHistoryItems
-import io.github.catadoxy.disketarr.viewmodel.asSeasonEpisodes
-import io.github.catadoxy.disketarr.viewmodel.asSeasonSummaries
-import io.github.catadoxy.disketarr.viewmodel.asUpcomingItems
-import io.github.catadoxy.disketarr.viewmodel.extractRowsSafely
-import io.github.catadoxy.disketarr.viewmodel.toSearchResults
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -35,7 +21,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 
 class ShowWidgetFactory(
@@ -57,6 +42,18 @@ class ShowWidgetFactory(
     @Volatile
     private var rows: List<Row> = emptyList()
 
+    /**
+     * State of the last load. A widget action asks for several refreshes in a
+     * row (the launcher sometimes ignores the first), and every refresh used to
+     * re-fetch the list and rebuild every poster - which made the list blank
+     * and the posters flash. Reuse the loaded rows while nothing relevant has
+     * changed.
+     */
+    private var lastLoadAt = 0L
+    private var lastLoadKey: String? = null
+    private var lastPending: Set<String> = emptySet()
+    private var hasLoaded = false
+
     override fun onCreate() = Unit
 
     /**
@@ -68,33 +65,77 @@ class ShowWidgetFactory(
      * the widget never blanks out because of one failed update.
      */
     override fun onDataSetChanged() {
-        val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-        val type = prefs.getString("type_$appWidgetId", "upcoming") ?: "upcoming"
-        val sort = prefs.getString("sort_$appWidgetId", "latest") ?: "latest"
-        val filter = prefs.getString("filter_$appWidgetId", "active") ?: "active"
-        val source = prefs.getString("source_$appWidgetId", "both") ?: "both"
-        val direction = prefs.getString("direction_$appWidgetId", "desc") ?: "desc"
-        val posterSize = prefs.getString("postersize_$appWidgetId", "medium") ?: "medium"
+        val prefs = context.getSharedPreferences(ShowWidgetData.PREFS, Context.MODE_PRIVATE)
+        val config = ShowWidgetData.config(context, appWidgetId)
 
-        val items = runCatching {
-            val settings = SettingsStore(context)
-            if (!settings.isConfigured) {
-                rows = emptyList()
-                return
-            }
-            loadItems(settings, type, sort, filter, source, direction)
-        }.getOrNull()
+        val pending = WidgetPendingWatches.snapshot(context)
+        val cached = ShowWidgetData.readCache(context, appWidgetId, config.type)
+        val loadKey = listOf(
+            config.type,
+            config.sort,
+            config.filter,
+            config.source,
+            config.direction,
+            config.posterSize,
+        ).joinToString("|")
+        val now = android.os.SystemClock.elapsedRealtime()
+        val useCacheOnce = prefs.getBoolean(ShowWidgetData.useCacheOnceKey(appWidgetId), false)
+        if (useCacheOnce) {
+            prefs.edit().remove(ShowWidgetData.useCacheOnceKey(appWidgetId)).apply()
+        }
+
+        if (!useCacheOnce &&
+            hasLoaded &&
+            pending == lastPending &&
+            loadKey == lastLoadKey &&
+            now - lastLoadAt < RELOAD_DEBOUNCE_MS
+        ) {
+            return
+        }
+
+        val hasCache = ShowWidgetData.hasCache(context, appWidgetId, config.type)
+        val useCache = (pending.isNotEmpty() || useCacheOnce) && hasCache
+
+        // A tap queued a watch and the server has not confirmed it yet. Reuse
+        // the cached list instead of asking Floppy: a fresh fetch would return
+        // the same episode and put the optimistically hidden row right back.
+        // `useCacheOnce` is the worker's prefetched post-write list: it is
+        // already fresh, so rendering it now avoids another network round-trip.
+        val items = if (useCache) {
+            ShowWidgetData.sortItems(cached, config.sort, config.direction)
+        } else {
+            runCatching {
+                val settings = SettingsStore(context)
+                if (!settings.isConfigured) {
+                    rows = emptyList()
+                    return
+                }
+                runBlocking { ShowWidgetData.load(settings, config) }
+            }.getOrNull()
+        }
 
         if (items != null) {
-            rows = toRows(items)
-            if (items.isNotEmpty()) saveCache(prefs, type, items)
+            // Save the unfiltered list if it came from the network. The worker
+            // has already saved its prefetched list; do not overwrite it with a
+            // cache read.
+            if (!useCache && items.isNotEmpty()) {
+                ShowWidgetData.saveCache(context, appWidgetId, config.type, items)
+            }
+            rows = toRows(items.withPendingWatch(pending))
         } else {
             // The server was unreachable (or the settings could not be opened):
             // show the last list that loaded instead of nothing.
-            val cached = cachedItems(prefs, type)
             android.util.Log.w("ShowWidget", "Floppy unreachable; showing ${cached.size} cached rows")
-            rows = toRows(sortItems(cached, sort, direction))
+            rows = toRows(
+                ShowWidgetData.sortItems(cached, config.sort, config.direction)
+                    .withPendingWatch(pending),
+            )
         }
+
+        lastPending = pending
+        lastLoadKey = loadKey
+        lastLoadAt = now
+        hasLoaded = true
     }
 
     private fun toRows(items: List<SearchResult>): List<Row> = runBlocking {
@@ -105,156 +146,15 @@ class ShowWidgetFactory(
         }.awaitAll()
     }
 
-    private fun loadItems(
-        settings: SettingsStore,
-        type: String,
-        sort: String,
-        filter: String,
-        source: String,
-        direction: String,
-    ): List<SearchResult> {
-        val today = LocalDate.now()
-        val fetched: List<SearchResult> = runBlocking {
-            val service = ApiClient.getService(settings)
-            when (type) {
-                    // The flat list costs the server ~10s to aggregate (history is
-                    // thousands of entries); the widget's update window aborts that
-                    // request. Day buckets answer in well under a second.
-                    "recent" -> service.listHistory(limit = 30)
-                        .asHistoryItems(setOf("tv", "season", "episode"))
-                    "shows" -> {
-                        val statuses = when (filter) {
-                            "inprogress" -> listOf("1")
-                            "planned" -> listOf("0")
-                            "all" -> null
-                            else -> listOf("0", "1")
-                        }
-                        // Floppy decides whether the anime have a library of
-                        // their own. When they are filed in the TV library
-                        // there is no Anime list to read, so only the TV one is
-                        // used - the same rule the app's tabs follow.
-                        val mode = AnimeLibraryMode.read(service) ?: settings.animeLibraryMode
-                        val libraries = when {
-                            !AnimeLibraryMode.hasAnimeLibrary(mode) -> listOf(LibraryType.TV)
-                            source == "tv" -> listOf(LibraryType.TV)
-                            source == "anime" -> listOf(LibraryType.ANIME)
-                            else -> listOf(LibraryType.TV, LibraryType.ANIME)
-                        }
-                        libraries
-                            .flatMap { library ->
-                                service.listTrackedMediaRaw(
-                                    mediaType = library,
-                                    statuses = statuses,
-                                    limit = 60,
-                                ).extractRowsSafely().toSearchResults()
-                            }
-                            // The same title can be filed in more than one
-                            // library at once.
-                            .distinctBy { "${it.source}|${it.mediaId}" }
-                            // Caught up, with only unreleased episodes left:
-                            // there is nothing to watch yet.
-                            .filterNot { it.isCaughtUpWithUpcoming() }
-                    }
-                    else -> {
-                        // The calendar answers one month at a time, in air-date
-                        // order, and `limit` counts rows from the start of the
-                        // month - so both the current and the next month are
-                        // read, with a limit that covers a whole month, or the
-                        // week at the end of the month would be cut off.
-                        val months = listOf(today, today.plusMonths(1))
-                        months.flatMap { month ->
-                            service.upcomingCalendar(
-                                month = month.monthValue,
-                                year = month.year,
-                                limit = 200,
-                            ).asUpcomingItems()
-                        }.filter { item ->
-                            val air = item.nextEpisode?.airDate?.take(10) ?: return@filter false
-                            val date = runCatching { LocalDate.parse(air) }.getOrNull() ?: return@filter false
-                            !date.isBefore(today) && !date.isAfter(today.plusDays(7))
-                        }
-                    }
-                }
-        }
-
-        // Shows need the season data before sorting: the list endpoint returns
-        // no next_episode (and therefore no air date) for library shows.
-        val prepared = if (type == "shows") enrichShows(settings, fetched) else fetched
-
-        return sortItems(prepared, sort, direction).take(MAX_ROWS)
-    }
-
-    private fun sortItems(
-        items: List<SearchResult>,
-        sort: String,
-        direction: String,
-    ): List<SearchResult> {
-        val order = when (sort) {
-            "title" -> compareBy<SearchResult> { it.title.orEmpty().lowercase() }
-            // Shows with a next episode come first; fully watched shows have no
-            // episode date and would otherwise outrank in-progress shows with
-            // their (older) last-watched timestamps.
-            "oldest" -> compareBy<SearchResult> { it.nextEpisode == null }
-                .thenBy { it.episodeOrWatchDate() }
-            "lastwatched" -> compareByDescending<SearchResult> { it.lastWatchedAt.orEmpty() }
-            "remaining" -> compareByDescending<SearchResult> { it.episodesLeft ?: 0 }
-            else -> compareByDescending<SearchResult> { it.nextEpisode != null }
-                .thenByDescending { it.episodeOrWatchDate() }
-        }
-        // "Descending" keeps each sort's usual order (newest first, most
-        // episodes left first, A-Z for titles); "Ascending" reverses it.
-        return items.sortedWith(if (direction == "asc") order.reversed() else order)
-    }
-
     /**
-     * The tracked-media list omits `next_episode` for library shows; only the
-     * season rows carry it, and they leave `air_date` empty for already-aired
-     * episodes. This fills both in (one seasons call plus one episodes call per
-     * show, run concurrently) so date sorts and the row's episode date are real.
+     * Keeps the tapped row in the list while its write is queued. Removing it
+     * made the show disappear until the next episode came back; SeriesGuide
+     * instead keeps the row and changes what it shows.
      */
-    private fun enrichShows(settings: SettingsStore, items: List<SearchResult>): List<SearchResult> =
-        runCatching {
-            runBlocking {
-                val service = ApiClient.getService(settings)
-                coroutineScope {
-                    items.map { item ->
-                        async(Dispatchers.IO) { enrichShow(service, item) }
-                    }.awaitAll()
-                }
-            }
-        }.getOrDefault(items)
-
-    private suspend fun enrichShow(service: DisketarrApiService, item: SearchResult): SearchResult {
-        val known = item.nextEpisode
-        // A show's seasons live in their own library - the TV Seasons library
-        // for a TV show, the Anime library for an anime - and asking for the
-        // wrong one hides the watched state.
-        val seasonLibrary = LibraryType.seasonLibrary(item.libraryMediaType)
-        val episodeLibrary = LibraryType.episodeLibrary(item.libraryMediaType)
-        val next = if (known?.seasonNumber != null && known.episodeNumber != null) {
-            known
-        } else {
-            runCatching {
-                service.listSeasonsRaw(item.mediaType, item.source, item.mediaId, seasonLibrary)
-                    .asSeasonSummaries()
-                    .mapNotNull { it.nextEpisode }
-                    .firstOrNull()
-            }.getOrNull() ?: return item
+    private fun List<SearchResult>.withPendingWatch(pending: Set<String>): List<SearchResult> =
+        map { item ->
+            if (item.matchesPendingWatch(pending)) item.copy(pendingWatch = true) else item
         }
-
-        val season = next.seasonNumber ?: return item.copy(nextEpisode = next)
-        val number = next.episodeNumber ?: return item.copy(nextEpisode = next)
-        if (next.airDate != null) return item.copy(nextEpisode = next)
-
-        val airDate = runCatching {
-            service.listSeasonEpisodesRaw(item.mediaType, item.source, item.mediaId, season, episodeLibrary)
-                .asSeasonEpisodes(season)
-                .firstOrNull { it.episodeNumber == number }
-                ?.airDate
-        }.getOrNull()
-
-        return item.copy(nextEpisode = if (airDate == null) next else next.copy(airDate = airDate))
-    }
 
     override fun getCount(): Int = rows.size
 
@@ -299,6 +199,7 @@ class ShowWidgetFactory(
         views.setFloat(R.id.item_title, "setTextSize", if (largeFont) 16f else 14f)
         views.setTextColor(R.id.item_title, primary)
 
+        val pending = item.pendingWatch
         val moment = parseMoment(item.nextEpisode?.airDate ?: item.lastWatchedAt)
         // Library episodes report a midnight placeholder rather than a real air
         // time, so shows only show the channel; upcoming keeps its air time.
@@ -312,14 +213,19 @@ class ShowWidgetFactory(
 
         views.setTextViewText(R.id.item_episode, episodeLabel(item).orEmpty())
         views.setFloat(R.id.item_episode, "setTextSize", if (largeFont) 14f else 13f)
-        views.setTextColor(R.id.item_episode, primary)
+        views.setTextColor(R.id.item_episode, if (pending) secondary else primary)
 
-        views.setTextViewText(R.id.item_date, moment?.let { formatDate(it) }.orEmpty())
+        views.setTextViewText(
+            R.id.item_date,
+            if (pending) "" else moment?.let { formatDate(it) }.orEmpty(),
+        )
         views.setFloat(R.id.item_date, "setTextSize", if (largeFont) 13f else 12f)
         views.setTextColor(R.id.item_date, secondary)
 
         views.setInt(R.id.item_check, "setColorFilter", primary)
-        val markable = item.nextEpisode?.seasonNumber != null && item.nextEpisode?.episodeNumber != null
+        val markable = !pending &&
+            item.nextEpisode?.seasonNumber != null &&
+            item.nextEpisode?.episodeNumber != null
         views.setViewVisibility(R.id.item_check, if (markable) View.VISIBLE else View.INVISIBLE)
 
         // Both the row content and the checkmark carry their own fill-in intent;
@@ -362,49 +268,11 @@ class ShowWidgetFactory(
         rows = emptyList()
     }
 
-    /**
-     * The last list that loaded, kept in plain preferences.
-     *
-     * Plain on purpose: it has to be readable when the encrypted settings
-     * cannot be opened (right after boot, say), which is one of the moments the
-     * widget would otherwise come up empty.
-     */
-    private fun cachedItems(prefs: android.content.SharedPreferences, type: String): List<SearchResult> {
-        val raw = prefs.getString("cache_${type}_$appWidgetId", null) ?: return emptyList()
-        return runCatching { itemsAdapter.fromJson(raw) }.getOrNull().orEmpty()
-    }
-
-    private fun saveCache(
-        prefs: android.content.SharedPreferences,
-        type: String,
-        items: List<SearchResult>,
-    ) {
-        runCatching {
-            prefs.edit().putString("cache_${type}_$appWidgetId", itemsAdapter.toJson(items)).apply()
-        }
-    }
-
     private companion object {
         const val WIDGET_PREFS = "widget_prefs"
 
-        /**
-         * How many shows the widget loads.
-         *
-         * The list scrolls, so this is not a limit on what the user can see -
-         * it only decides how much is fetched. The Shows tab in the app pages
-         * through the same list, so the widget shows the same shows.
-         */
-        const val MAX_ROWS = 20
-
-        /** Round-trips the rows through the cache. */
-        private val moshi: Moshi = Moshi.Builder()
-            .add(FlexStringAdapterFactory)
-            .add(KotlinJsonAdapterFactory())
-            .build()
-
-        private val itemsAdapter = moshi.adapter<List<SearchResult>>(
-            Types.newParameterizedType(List::class.java, SearchResult::class.java),
-        )
+        /** Ignore refresh passes that arrive right after a completed load. */
+        const val RELOAD_DEBOUNCE_MS = 4_000L
 
         const val LIGHT_ROW = 0xFFF3F4F6.toInt()
         const val DARK_ROW = 0xFF374151.toInt()
@@ -419,25 +287,9 @@ private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm"
 private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 private val DATE_WITH_YEAR_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())
 
-/**
- * Disketarr reports a placeholder `0001-01-01` air date for episodes with no
- * known release date, and tracked shows often omit `next_episode` entirely.
- * Treat both as "no date" so date-based sorts fall back to the last-watched
- * timestamp instead of collapsing into the API's original order.
- */
-private fun String?.validDateOrNull(): String? {
-    val text = this?.take(10)?.trim().orEmpty()
-    return text.takeIf { it.isNotBlank() && it != "0001-01-01" }
-}
-
-/** Episode air date when known, otherwise the last-watched date, otherwise empty. */
-private fun SearchResult.episodeOrWatchDate(): String =
-    nextEpisode?.airDate.validDateOrNull()
-        ?: lastWatchedAt.validDateOrNull()
-        ?: ""
-
 /** "2x03 Purpose" - the episode code plus title when either is available. */
 private fun episodeLabel(item: SearchResult): String? {
+    if (item.pendingWatch) return "Marking watched..."
     val episode = item.nextEpisode ?: return null
     val season = episode.seasonNumber
     val number = episode.episodeNumber
