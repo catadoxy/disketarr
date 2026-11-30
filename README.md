@@ -109,6 +109,8 @@ is stored in EncryptedSharedPreferences on the device.
 
 Pushing a tag starting with `v` (e.g. `v0.3.0`) triggers the GitHub Actions release
 workflow, which builds the release APK and attaches it to a GitHub Release.
+Bump `versionName` and `versionCode` in the release commit before tagging: the
+tag supplies the name and the committed version code is kept.
 
 ### Release signing
 

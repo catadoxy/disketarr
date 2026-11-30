@@ -26,10 +26,11 @@ jobs:
         with:
           validate-wrappers: false
 
-      - name: Update Android version from tag
+      - name: Apply tag to the committed version
         shell: bash
         run: |
-          python3 scripts/bump-version.py --tag "${{ github.ref_name }}" --code "${{ github.run_number }}"
+          # versionCode comes from the tagged commit; the tag supplies the name.
+          python3 scripts/bump-version.py --tag "${{ github.ref_name }}"
 
       - name: Decode release keystore
         if: ${{ env.RELEASE_STORE_BASE64 != '' }}
