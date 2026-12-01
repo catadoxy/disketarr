@@ -3,6 +3,8 @@ package io.github.catadoxy.disketarr.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.catadoxy.disketarr.data.SettingsStore
+import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
@@ -15,10 +17,15 @@ import io.github.catadoxy.disketarr.data.AppCacheRepository
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +43,25 @@ sealed interface DetailsUiState {
 
     data class Error(val message: String) : DetailsUiState
 }
+
+/**
+ * The list picker on the details screen.
+ *
+ * `memberIds` is kept locally because the media detail's `lists` field is the
+ * membership payload; adding or removing a list should not require reloading
+ * the whole detail just to tick a checkbox.
+ */
+data class ListPickerState(
+    val loading: Boolean = false,
+    val lists: List<CustomList> = emptyList(),
+    val memberIds: Set<Int> = emptySet(),
+    val updating: Set<Int> = emptySet(),
+    val creating: Boolean = false,
+    val error: String? = null,
+    val actionMessage: String? = null,
+    val actionIsError: Boolean = false,
+    val loaded: Boolean = false,
+)
 
 /** The next episode to watch: the first unwatched one in the loaded season. */
 val DetailsUiState.Success?.nextEpisode: SeasonEpisode?
@@ -216,20 +242,61 @@ class DetailsViewModel @Inject constructor(
      */
     private var library: String = LibraryType.TV
 
+    /**
+     * The library the screen was opened for, before Floppy told us where the
+     * title actually lives. Season list writes must name the season library
+     * the row came from, not the parent show's library.
+     */
+    private var requestedLibrary: String = LibraryType.TV
+
+    /**
+     * The library to name on list writes.
+     *
+     * Lists hold titles, not a show's individual seasons. When a season row is
+     * opened, the details screen still shows the parent show, so writing a list
+     * membership has to use the show's own library rather than `season` or
+     * `episode`.
+     */
+    private val listLibrary: String
+        get() = when (library) {
+            LibraryType.SEASON, LibraryType.EPISODE -> LibraryType.TV
+            else -> library
+        }
+
+    /** The season a list change targets, or null for a show/movie entry. */
+    private fun seasonFor(detail: MediaDetail, seasonNumber: Int?): Int? =
+        seasonNumber?.takeIf { it > 0 }?.takeIf {
+            detail.mediaType.equals("tv", ignoreCase = true) ||
+                detail.mediaType.equals("season", ignoreCase = true)
+        }
+
     private val _uiState = MutableStateFlow<DetailsUiState>(DetailsUiState.Loading)
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
+    private val _listPicker = MutableStateFlow(ListPickerState())
+    val listPicker: StateFlow<ListPickerState> = _listPicker.asStateFlow()
+
+    private var listPickerDetailKey: String? = null
+    private var listPickerDetail: MediaDetail? = null
+    private var listPickerSeason: Int? = null
+    private var listPickerLoadJob: Job? = null
+
     /** Reload from the server, ignoring the cache. Used by pull-to-refresh. */
     fun reload(source: String, mediaType: String, mediaId: String, library: String = this.library) {
+        val requested = requestedLibrary
         appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
         load(source, mediaType, mediaId, library)
+        // Keep the library the season row came from; load() replaces it with
+        // the resolved show library, which is not where TV seasons live.
+        requestedLibrary = requested
     }
 
     fun load(source: String, mediaType: String, mediaId: String, library: String = LibraryType.TV) {
         this.library = library.lowercase().takeIf { LibraryType.isSupported(it) } ?: LibraryType.TV
+        this.requestedLibrary = this.library
         val cacheKey = appCache.detailKey(mediaType, source, mediaId, this.library)
 
         // Opening a title you have already viewed costs nothing.
@@ -907,32 +974,315 @@ class DetailsViewModel @Inject constructor(
         _actionMessage.value = if (enabled) "Reminders on for this title" else "Reminders off for this title"
     }
 
-    fun addToList(detail: MediaDetail, listId: String) {
+    fun openLists(detail: MediaDetail, seasonNumber: Int? = null) {
+        val season = seasonFor(detail, seasonNumber)
+        val key = "${detail.source}|${detail.mediaType}|${detail.mediaId}|$library|${season ?: -1}"
+        if (listPickerDetailKey != key) {
+            listPickerDetailKey = key
+            listPickerLoadJob?.cancel()
+            listPickerDetail = detail
+            listPickerSeason = season
+            _listPicker.value = ListPickerState(
+                // A season's memberships are not part of the show's detail
+                // payload, so they are fetched with the list page below.
+                memberIds = if (season == null) {
+                    detail.lists.orEmpty().map { it.listId }.toSet()
+                } else {
+                    emptySet()
+                },
+            )
+        } else {
+            _listPicker.update { it.copy(actionMessage = null, actionIsError = false) }
+        }
+        if (!_listPicker.value.loaded && !_listPicker.value.loading) {
+            loadLists()
+        }
+    }
+
+    fun loadLists() {
+        if (_listPicker.value.loading) return
+        listPickerLoadJob?.cancel()
+        _listPicker.update { it.copy(loading = true, error = null) }
+        listPickerLoadJob = viewModelScope.launch {
+            try {
+                val (page, seasonMemberIds) = withContext(Dispatchers.IO) {
+                    val service = repository.service()
+                    val detail = listPickerDetail
+                    val season = listPickerSeason
+                    coroutineScope {
+                        val listsRequest = async { service.getLists(limit = 100) }
+                        val seasonRequest = if (season != null && detail != null) {
+                            async {
+                                val source = detail.source.orEmpty()
+                                val mediaId = detail.mediaId ?: detail.id?.toString().orEmpty()
+                                service.getSeasonDetail(
+                                    mediaType = "tv",
+                                    source = source,
+                                    mediaId = mediaId,
+                                    seasonNumber = season,
+                                    libraryMediaType = requestedLibrary,
+                                ).lists.orEmpty().map { it.listId }.toSet()
+                            }
+                        } else {
+                            null
+                        }
+                        listsRequest.await() to seasonRequest?.await()
+                    }
+                }
+                _listPicker.update {
+                    it.copy(
+                        loading = false,
+                        loaded = true,
+                        lists = page.results,
+                        memberIds = seasonMemberIds ?: it.memberIds,
+                        error = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _listPicker.update {
+                    it.copy(
+                        loading = false,
+                        error = listErrorMessage(
+                            e,
+                            write = false,
+                            membership = listPickerSeason != null,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleListMembership(
+        detail: MediaDetail,
+        list: CustomList,
+        member: Boolean,
+        seasonNumber: Int? = null,
+    ) {
+        if (list.isSmart) return
+        val source = detail.source ?: run {
+            _listPicker.update {
+                it.copy(actionMessage = "Could not identify this media.", actionIsError = true)
+            }
+            return
+        }
+        val mediaId = detail.mediaId ?: detail.id?.toString() ?: run {
+            _listPicker.update {
+                it.copy(actionMessage = "Could not identify this media.", actionIsError = true)
+            }
+            return
+        }
+        val previous = _listPicker.value
+        if (list.id in previous.updating) return
+
+        val memberIds = if (member) {
+            previous.memberIds + list.id
+        } else {
+            previous.memberIds - list.id
+        }
+        _listPicker.value = previous.copy(
+            memberIds = memberIds,
+            updating = previous.updating + list.id,
+            lists = previous.lists.map { existing ->
+                if (existing.id != list.id) {
+                    existing
+                } else {
+                    existing.copy(
+                        itemsCount = (existing.itemsCount + if (member) 1 else -1).coerceAtLeast(0),
+                        // The watched percentage is server-computed and is now
+                        // stale until the next list refresh.
+                        completionPercent = null,
+                    )
+                }
+            },
+            actionMessage = null,
+            actionIsError = false,
+        )
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                val service = repository.service()
-                val source = detail.source ?: run {
-                    _actionMessage.value = "Could not identify this media."
-                    return@withContext
+                    val service = repository.service()
+                    val season = seasonFor(detail, seasonNumber)
+                    if (season != null) {
+                        if (member) {
+                            service.addSeasonToList(
+                                mediaType = "tv",
+                                source = source,
+                                mediaId = mediaId,
+                                seasonNumber = season,
+                                listId = list.id.toString(),
+                                libraryMediaType = requestedLibrary,
+                            )
+                        } else {
+                            service.removeSeasonFromList(
+                                mediaType = "tv",
+                                source = source,
+                                mediaId = mediaId,
+                                seasonNumber = season,
+                                listId = list.id.toString(),
+                                libraryMediaType = requestedLibrary,
+                            )
+                        }
+                    } else if (member) {
+                        service.addMediaToList(
+                            mediaType = detail.mediaType,
+                            source = source,
+                            mediaId = mediaId,
+                            listId = list.id.toString(),
+                            libraryMediaType = listLibrary,
+                        )
+                    } else {
+                        service.removeMediaFromList(
+                            mediaType = detail.mediaType,
+                            source = source,
+                            mediaId = mediaId,
+                            listId = list.id.toString(),
+                            libraryMediaType = listLibrary,
+                        )
+                    }
                 }
-                val mediaId = detail.mediaId ?: detail.id?.toString() ?: run {
-                    _actionMessage.value = "Could not identify this media."
-                    return@withContext
-                }
-                val mediaType = detail.mediaType
-                service.addMediaToList(
-                    mediaType = mediaType,
-                    source = source,
-                    mediaId = mediaId,
-                    listId = listId,
-                )
-                _actionMessage.value = "Added to list #$listId"
+                _listPicker.update {
+                    it.copy(
+                        updating = it.updating - list.id,
+                        actionMessage = if (member) {
+                            "Added to ${list.name}."
+                        } else {
+                            "Removed from ${list.name}."
+                        },
+                        actionIsError = false,
+                    )
                 }
             } catch (e: Exception) {
-                _actionMessage.value = "Add to list failed: ${e.message ?: "unknown error"}"
+                // Revert only this list: another toggle on a different list may
+                // have completed while this request was in flight.
+                _listPicker.update { current ->
+                    current.copy(
+                        memberIds = if (member) {
+                            current.memberIds - list.id
+                        } else {
+                            current.memberIds + list.id
+                        },
+                        updating = current.updating - list.id,
+                        lists = current.lists.map { existing ->
+                            if (existing.id != list.id) {
+                                existing
+                            } else {
+                                existing.copy(
+                                    itemsCount = (
+                                        existing.itemsCount + if (member) -1 else 1
+                                        ).coerceAtLeast(0),
+                                    completionPercent = null,
+                                )
+                            }
+                        },
+                        actionMessage = listErrorMessage(e, write = true, membership = true),
+                        actionIsError = true,
+                    )
+                }
             }
         }
+    }
+
+    fun createListAndAdd(
+        detail: MediaDetail,
+        name: String,
+        description: String,
+        visibility: String,
+        allowRecommendations: Boolean,
+        seasonNumber: Int? = null,
+    ) {
+        if (_listPicker.value.creating) return
+        val source = detail.source ?: run {
+            _listPicker.update {
+                it.copy(actionMessage = "Could not identify this media.", actionIsError = true)
+            }
+            return
+        }
+        val mediaId = detail.mediaId ?: detail.id?.toString() ?: run {
+            _listPicker.update {
+                it.copy(actionMessage = "Could not identify this media.", actionIsError = true)
+            }
+            return
+        }
+        _listPicker.update {
+            it.copy(creating = true, actionMessage = null, actionIsError = false)
+        }
+        viewModelScope.launch {
+            var created: CustomList? = null
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    repository.service().createList(
+                        CreateListRequest(
+                            name = name.trim(),
+                            description = description.trim(),
+                            visibility = visibility,
+                            allowRecommendations = allowRecommendations && visibility == "public",
+                        ),
+                    )
+                }
+                created = list
+                val season = seasonFor(detail, seasonNumber)
+                withContext(Dispatchers.IO) {
+                    val service = repository.service()
+                    if (season != null) {
+                        service.addSeasonToList(
+                            mediaType = "tv",
+                            source = source,
+                            mediaId = mediaId,
+                            seasonNumber = season,
+                            listId = list.id.toString(),
+                            libraryMediaType = requestedLibrary,
+                        )
+                    } else {
+                        service.addMediaToList(
+                            mediaType = detail.mediaType,
+                            source = source,
+                            mediaId = mediaId,
+                            listId = list.id.toString(),
+                            libraryMediaType = listLibrary,
+                        )
+                    }
+                }
+                _listPicker.update {
+                    val withItem = list.copy(itemsCount = list.itemsCount + 1, completionPercent = null)
+                    it.copy(
+                        creating = false,
+                        lists = listOf(withItem) + it.lists.filterNot { existing -> existing.id == list.id },
+                        memberIds = it.memberIds + list.id,
+                        actionMessage = "Created ${list.name} and added this title.",
+                        actionIsError = false,
+                    )
+                }
+            } catch (e: Exception) {
+                val list = created
+                _listPicker.update {
+                    if (list == null) {
+                        it.copy(
+                            creating = false,
+                            actionMessage = listErrorMessage(e, write = true),
+                            actionIsError = true,
+                        )
+                    } else {
+                        // The list exists even though the title could not be
+                        // added. Show it so a retry does not create a duplicate.
+                        it.copy(
+                            creating = false,
+                            lists = listOf(list) + it.lists.filterNot { existing -> existing.id == list.id },
+                            memberIds = it.memberIds - list.id,
+                            actionMessage = "Created ${list.name}, but adding this title failed: " +
+                                listErrorMessage(e, write = true, membership = true),
+                            actionIsError = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearListPickerMessage() {
+        _listPicker.update { it.copy(actionMessage = null, actionIsError = false) }
     }
 }
 

@@ -663,6 +663,7 @@ internal fun List<Map<String, Any?>>.toSearchResults(): List<SearchResult> {
             studio = studioOf(item),
             episodesLeft = (tracked["episodes_left"] ?: item?.get("episodes_left")).asIntOrNull(),
             totalEpisodesLeft = (tracked["total_episodes_left"] ?: item?.get("total_episodes_left")).asIntOrNull(),
+            seasonNumber = (item?.get("season_number") ?: tracked["season_number"]).asIntOrNull(),
             // Which library this entry lives in. The same title can be tracked
             // in the TV and the Anime library at once, and only this tells the
             // two copies apart.
@@ -672,6 +673,8 @@ internal fun List<Map<String, Any?>>.toSearchResults(): List<SearchResult> {
             // The id of the tracked entry, which a history row points at.
             trackedId = tracked["id"]?.toString(),
         )
-    }.distinctBy { "${it.source}|${it.mediaType}|${it.mediaId}|${it.libraryMediaType.orEmpty()}" }
+    }.distinctBy {
+        "${it.source}|${it.mediaType}|${it.mediaId}|${it.libraryMediaType.orEmpty()}|${it.seasonNumber ?: -1}"
+    }
 }
 

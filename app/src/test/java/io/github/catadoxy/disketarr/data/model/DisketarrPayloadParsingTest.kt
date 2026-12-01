@@ -100,6 +100,29 @@ class DisketarrPayloadParsingTest {
         assertNull(response.results[0].title)
     }
 
+    @Test
+    fun media_detail_lists_are_memberships_not_list_objects() {
+        val json = """{"media_id":"81723","source":"tmdb","media_type":"tv","lists":[{"list_id":7,"list_item_id":null}]}"""
+
+        val detail = moshi.adapter(MediaDetail::class.java).fromJson(json)
+
+        assertEquals(7, detail!!.lists?.single()?.listId)
+        assertNull(detail.lists?.single()?.listItemId)
+    }
+
+    @Test
+    fun decodes_list_index_visibility_and_smart_fields() {
+        val json = """{"pagination":{"total":1,"limit":20,"offset":0,"next":null,"previous":null},"results":[{"id":7,"name":"Watchlist","description":"","image":null,"owner":{"id":1,"username":"Doxy"},"collaborators":[],"viewers":[],"items_count":0,"latest_update":null,"visibility":"private","is_public":false,"is_unlisted":false,"public_slug":"","allow_recommendations":false,"is_smart":false,"tags":[],"include_notes":false,"completed_count":0,"completion_percent":null,"media_type_breakdown":[]}]}"""
+
+        val page = moshi.adapter(ListPage::class.java).fromJson(json)
+        val list = page!!.results.single()
+
+        assertEquals("Watchlist", list.name)
+        assertEquals("private", list.visibility)
+        assertEquals(false, list.isSmart)
+        assertEquals("Doxy", list.owner?.username)
+    }
+
     private companion object {
         const val SEARCH_JSON = """{"pagination":{"total":92,"limit":2,"offset":0,"next":"http://floppy.local:8220/api/v1/search/movie/?search=matrix&limit=2&offset=2&source=tmdb","previous":null},"results":[{"media_id":603,"source":"tmdb","media_type":"movie","title":"The Matrix","original_title":"The Matrix","localized_title":"The Matrix","image":"https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg","year":1999},{"media_id":604,"source":"tmdb","media_type":"movie","title":"The Matrix Reloaded","original_title":"The Matrix Reloaded","localized_title":"The Matrix Reloaded","image":"https://image.tmdb.org/t/p/w500/8xEVAe84zlL9rkfYT6dZXero4KK.jpg","year":2003}]}"""
 

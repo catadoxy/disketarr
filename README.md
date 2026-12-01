@@ -14,12 +14,14 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Rating (0.0–10.0 slider)
   - Season & episode progress for shows
   - Per-series reminder bell
+  - Add or remove the title from any of your Floppy lists
+- Lists: browse your lists, open a list's titles, create, rename and delete manual lists, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
 - History loads 30 items initially for faster first paint
 - Saved server profiles for quick switching
 - Offline cache (Room) for previously viewed pages
 - Daily upcoming-episode reminders (WorkManager) with configurable lead time
-- Deep links: `disketarr://details/{source}/{type}/{id}[?library=anime]`
+- Deep links: `disketarr://details/{source}/{type}/{id}[?library=anime][&season=3]`
 - Home-screen widget with upcoming episodes (scrollable list)
 - Statistics split by Shows/Series and Movies
 - Categories filter (Movies/TV/Anime) to show/hide bottom tabs
@@ -27,6 +29,29 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 - The Anime tab follows Floppy's *anime library mode*: when the anime are filed in the TV library, there is no Anime library to show and the tab disappears
 - Search recents + debounced typing
 - Multiple themes (Blue, Purple, Ocean, Forest, Light) following system dark mode
+
+## Lists
+
+Lists are available from the bookmark icon in the Shows, Movies and Anime
+headers and from **Settings → Lists**.
+
+- Browse every list with its cover, item count, visibility, completion and a
+  **Smart** badge where Floppy marks a list as rule-driven.
+- Search lists and load more than the first page without leaving the screen.
+- Create manual lists with a name, description and private/unlisted/public
+  visibility. Public lists can allow recommendations. Rename or delete a list
+  from its detail screen.
+- Open a title and use its **Lists** button to add or remove it, or create a new
+  list and add the title in one step.
+- List detail shows every title with pagination, pull-to-refresh, removal and a
+  link back to the media detail screen.
+- Smart lists are read-only in the app: Floppy fills them from their rules, so
+  item changes and edit/delete actions are disabled. Manage their rules in
+  Floppy.
+- Lists can contain a whole season but never a single episode. The app uses
+  Floppy's season-specific list routes and keeps the season's library.
+- Missing `lists:read` or `lists:write` scopes are reported as a 403 with the
+  exact scope to add in Floppy.
 
 ## Screenshots
 
@@ -63,8 +88,8 @@ under **Floppy → Settings → Integrations → App tokens**, and tick exactly 
 | Scope | What the app uses it for |
 | --- | --- |
 | `catalog:read` | Search and the Discover rows |
-| `lists:read` | The list of your Floppy lists, for "add to list" |
-| `lists:write` | Adding a title to one of your lists |
+| `lists:read` | Your Floppy lists and the titles in them |
+| `lists:write` | Creating, editing and deleting lists, and adding or removing titles |
 | `statistics:read` | The Statistics tab |
 | `user:read` | Reading Floppy's *anime library mode*, which decides whether the app shows an Anime tab |
 | `watchlist:read` | The library: the Shows/Movies/Anime tabs, tracked-media lists, details, seasons and episodes, history, and the calendar behind the Upcoming tab |
@@ -72,8 +97,8 @@ under **Floppy → Settings → Integrations → App tokens**, and tick exactly 
 
 Floppy's default **Tracking** preset only covers `watchlist:read/write` and
 `catalog:read`. The other four have to be ticked as well, or the matching part
-of the app stays empty - no lists to add to, no statistics, and the Anime tab
-may not match Floppy's setting.
+of the app stays empty - no lists to browse or edit, no statistics, and the Anime
+tab may not match Floppy's setting.
 
 Two things to know:
 

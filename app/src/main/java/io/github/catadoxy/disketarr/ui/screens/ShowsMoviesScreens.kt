@@ -14,6 +14,7 @@ import io.github.catadoxy.disketarr.viewmodel.ShowsViewModel
 fun ShowsScreen(
     onOpenDetail: (SearchResult, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenLists: () -> Unit,
 ) {
     val viewModel: ShowsViewModel = hiltViewModel()
     BrowseScreen(
@@ -21,6 +22,7 @@ fun ShowsScreen(
         title = "Shows",
         onOpenDetail = onOpenDetail,
         onOpenSearch = onOpenSearch,
+        onOpenLists = onOpenLists,
     )
 }
 
@@ -28,6 +30,7 @@ fun ShowsScreen(
 fun MoviesScreen(
     onOpenDetail: (SearchResult, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenLists: () -> Unit,
 ) {
     val viewModel: MoviesViewModel = hiltViewModel()
     BrowseScreen(
@@ -35,6 +38,7 @@ fun MoviesScreen(
         title = "Movies",
         onOpenDetail = onOpenDetail,
         onOpenSearch = onOpenSearch,
+        onOpenLists = onOpenLists,
     )
 }
 
@@ -42,6 +46,7 @@ fun MoviesScreen(
 fun AnimeScreen(
     onOpenDetail: (SearchResult, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenLists: () -> Unit,
 ) {
     val viewModel: AnimeViewModel = hiltViewModel()
     BrowseScreen(
@@ -49,5 +54,6 @@ fun AnimeScreen(
         title = "Anime",
         onOpenDetail = onOpenDetail,
         onOpenSearch = onOpenSearch,
+        onOpenLists = onOpenLists,
     )
 }

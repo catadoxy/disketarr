@@ -132,10 +132,16 @@ fun DetailsScreen(
      * progress, so the screen has to say which copy it means.
      */
     library: String = "",
+    /**
+     * The season a list row pointed at, when this is a season entry. The
+     * screen still shows the parent show, but list changes target that season.
+     */
+    seasonNumber: Int? = null,
 ) {
     val viewModel: DetailsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val listPicker by viewModel.listPicker.collectAsStateWithLifecycle()
     val lastActionMessage = actionMessage
 
     LaunchedEffect(source, mediaType, mediaId, library) {
@@ -155,6 +161,7 @@ fun DetailsScreen(
         }
         is DetailsUiState.Success -> {
             val detail = state.detail
+            var showLists by remember(detail.id, detail.mediaId, seasonNumber) { mutableStateOf(false) }
             var selectedTab by remember(mediaType, source, mediaId) { mutableIntStateOf(0) }
             val hasEpisodes = state.seasons.isNotEmpty()
             val nextEpisode = state.nextEpisode
@@ -244,6 +251,15 @@ fun DetailsScreen(
                                             detail = detail,
                                             viewModel = viewModel,
                                             actionMessage = lastActionMessage,
+                                            listCount = when {
+                                                listPicker.loaded -> listPicker.memberIds.size
+                                                seasonNumber != null -> null
+                                                else -> detail.lists?.size ?: 0
+                                            },
+                                            onOpenLists = {
+                                                viewModel.openLists(detail, seasonNumber)
+                                                showLists = true
+                                            },
                                         )
                                     }
 
@@ -271,6 +287,30 @@ fun DetailsScreen(
                     }
                 }
         }
+
+            if (showLists) {
+                ListPickerSheet(
+                    state = listPicker,
+                    onDismiss = {
+                        showLists = false
+                        viewModel.clearListPickerMessage()
+                    },
+                    onToggle = { list, checked ->
+                        viewModel.toggleListMembership(detail, list, checked, seasonNumber)
+                    },
+                    onCreate = { name, description, visibility, allowRecommendations ->
+                        viewModel.createListAndAdd(
+                            detail = detail,
+                            name = name,
+                            description = description,
+                            visibility = visibility,
+                            allowRecommendations = allowRecommendations,
+                            seasonNumber = seasonNumber,
+                        )
+                    },
+                    onRetry = viewModel::loadLists,
+                )
+            }
     }
     }
     }
@@ -326,24 +366,6 @@ private fun OverviewTab(
         }
 
         RatingsRow(detail)
-
-        if (!detail.lists.isNullOrEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Lists",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                detail.lists.forEach { list ->
-                    Text(
-                        text = list.name.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -475,6 +497,8 @@ private fun DetailsTab(
     detail: MediaDetail,
     viewModel: DetailsViewModel,
     actionMessage: String?,
+    listCount: Int?,
+    onOpenLists: () -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -517,6 +541,16 @@ private fun DetailsTab(
             viewModel = viewModel,
             actionMessage = actionMessage,
         )
+
+        OutlinedButton(
+            onClick = onOpenLists,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(if (listCount == null || listCount == 0) "Add to a list" else "Lists ($listCount)")
+        }
 
         SynopsisBlock(detail.synopsis)
 
@@ -719,20 +753,6 @@ private fun ActionButtons(
                 }
             }
 
-        }
-
-        val firstListId = detail.lists?.firstOrNull()?.id?.toString()
-        if (!firstListId.isNullOrBlank()) {
-            val listName = detail.lists?.firstOrNull()?.name ?: "List"
-            OutlinedButton(
-                onClick = { viewModel.addToList(detail, firstListId) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Add to $listName")
-            }
         }
 
         if (!actionMessage.isNullOrBlank()) {

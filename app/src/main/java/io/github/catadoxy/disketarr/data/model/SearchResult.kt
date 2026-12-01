@@ -47,6 +47,11 @@ data class SearchResult(
     /** Tracked show id for history rows, used to split history between tabs. */
     @Json(ignore = true) val showId: String? = null,
     /**
+     * Season number for a list row that holds a season. Used when removing the
+     * entry from a list; single episodes are never list entries.
+     */
+    @Json(ignore = true) val seasonNumber: Int? = null,
+    /**
      * True only while the widget is repainting a tap whose write is still in
      * flight. The row stays in the list and shows "Marking watched..." rather
      * than disappearing; the prefetched list replaces it with the next episode.

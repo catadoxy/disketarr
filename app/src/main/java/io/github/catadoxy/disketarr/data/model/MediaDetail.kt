@@ -46,7 +46,7 @@ data class MediaDetail(
     @Json(name = "tracked") val tracked: Boolean? = null,
     @Json(name = "consumptions_number") val consumptionsNumber: Int? = null,
     @Json(name = "consumptions") val consumptions: List<Consumption>? = null,
-    @Json(name = "lists") val lists: List<ListItem>? = null,
+    @Json(name = "lists") val lists: List<ListMembership>? = null,
 )
 
 /**
@@ -118,37 +118,4 @@ data class Consumption(
     @Json(name = "start_date") val startDate: String? = null,
     @Json(name = "end_date") val endDate: String? = null,
     @Json(name = "notes") val notes: String? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class ListItem(
-    @Json(name = "id") val id: Int? = null,
-    @Json(name = "name") val name: String? = null,
-    @Json(name = "description") val description: String? = null,
-    @Json(name = "image") val image: String? = null,
-    @Json(name = "owner") val owner: Owner? = null,
-    @Json(name = "collaborators") val collaborators: List<Collaborator>? = null,
-    @Json(name = "items_count") val itemsCount: Int? = null,
-    @Json(name = "latest_update") val latestUpdate: String? = null,
-    @Json(name = "is_public") val isPublic: Boolean? = null,
-    @Json(name = "public_slug") val publicSlug: String? = null,
-    @Json(name = "allow_recommendations") val allowRecommendations: Boolean? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class Owner(
-    @Json(name = "id") val id: Int? = null,
-    @Json(name = "username") val username: String? = null,
-    @Json(name = "email") val email: String? = null,
-    @Json(name = "first_name") val firstName: String? = null,
-    @Json(name = "last_name") val lastName: String? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class Collaborator(
-    @Json(name = "id") val id: Int? = null,
-    @Json(name = "username") val username: String? = null,
-    @Json(name = "email") val email: String? = null,
-    @Json(name = "first_name") val firstName: String? = null,
-    @Json(name = "last_name") val lastName: String? = null,
 )

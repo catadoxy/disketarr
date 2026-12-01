@@ -1,5 +1,10 @@
 package io.github.catadoxy.disketarr.data.network
 
+import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListMembership
+import io.github.catadoxy.disketarr.data.model.ListPage
+import io.github.catadoxy.disketarr.data.model.UpdateListRequest
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -151,8 +156,33 @@ class ConnectionCheckTest {
         override suspend fun listTrackedMediaByTypeRaw(mediaType: String, statuses: List<String>?, limit: Int?, offset: Int?) = unsupported()
         override suspend fun listHistory(limit: Int?, offset: Int?) = unsupported()
         override suspend fun listHistoryRaw(limit: Int?, offset: Int?, flat: String?) = unsupported()
-        override suspend fun getLists() = unsupported()
+        override suspend fun getLists(
+            search: String?,
+            mediaType: String?,
+            sort: String?,
+            limit: Int?,
+            offset: Int?,
+        ): ListPage = unsupported()
+
+        override suspend fun getList(listId: String): CustomList = unsupported()
+        override suspend fun createList(request: CreateListRequest): CustomList = unsupported()
+        override suspend fun updateList(listId: String, request: UpdateListRequest): CustomList = unsupported()
+        override suspend fun deleteList(listId: String): Response<Unit> = unsupported()
+
+        override suspend fun getListItems(
+            listId: String,
+            limit: Int?,
+            offset: Int?,
+        ): Map<String, Any?> = unsupported()
+
         override suspend fun getMediaDetail(mediaType: String, source: String, mediaId: String, libraryMediaType: String?) = unsupported()
+        override suspend fun getSeasonDetail(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            seasonNumber: Int,
+            libraryMediaType: String?,
+        ) = unsupported()
         override suspend fun listSeasonsRaw(mediaType: String, source: String, mediaId: String, libraryMediaType: String?, limit: Int?) = unsupported()
         override suspend fun listSeasonEpisodesRaw(mediaType: String, source: String, mediaId: String, seasonNumber: Int, libraryMediaType: String?, limit: Int?, offset: Int?) = unsupported()
         override suspend fun markEpisodeWatched(mediaType: String, source: String, mediaId: String, seasonNumber: Int, episodeNumber: Int, libraryMediaType: String?) = unsupported()
@@ -167,8 +197,40 @@ class ConnectionCheckTest {
             request: io.github.catadoxy.disketarr.data.model.MediaUpdateRequest,
         ) = unsupported()
 
-        override suspend fun addMediaToList(mediaType: String, source: String, mediaId: String, listId: String, request: Map<String, Any>) = unsupported()
-        override suspend fun removeMediaFromList(mediaType: String, source: String, mediaId: String, listId: String) = unsupported()
+        override suspend fun addMediaToList(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            listId: String,
+            libraryMediaType: String?,
+        ): List<ListMembership> = unsupported()
+
+        override suspend fun removeMediaFromList(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            listId: String,
+            libraryMediaType: String?,
+        ) = unsupported()
+
+        override suspend fun addSeasonToList(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            seasonNumber: Int,
+            listId: String,
+            libraryMediaType: String?,
+        ): List<ListMembership> = unsupported()
+
+        override suspend fun removeSeasonFromList(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            seasonNumber: Int,
+            listId: String,
+            libraryMediaType: String?,
+        ) = unsupported()
+
         override suspend fun untrackMedia(mediaType: String, source: String, mediaId: String, libraryMediaType: String?) = unsupported()
 
         private fun unsupported(): Nothing = throw NotImplementedError("not used in these tests")

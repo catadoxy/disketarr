@@ -38,6 +38,8 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.ui.screens.AnimeScreen
 import io.github.catadoxy.disketarr.ui.screens.DetailsScreen
+import io.github.catadoxy.disketarr.ui.screens.ListDetailScreen
+import io.github.catadoxy.disketarr.ui.screens.ListsScreen
 import io.github.catadoxy.disketarr.ui.screens.MoviesScreen
 import io.github.catadoxy.disketarr.ui.screens.SearchScreen
 import io.github.catadoxy.disketarr.ui.screens.SettingsScreen
@@ -54,22 +56,41 @@ private object Routes {
     const val SEARCH = "search"
     const val STATISTICS = "statistics"
     const val SETTINGS = "settings"
-    const val DETAILS = "details/{source}/{mediaType}/{mediaId}?library={library}"
+    const val LISTS = "lists"
+    const val LIST_DETAIL = "lists/{listId}"
+    const val DETAILS = "details/{source}/{mediaType}/{mediaId}?library={library}&season={season}"
+
+    fun listDetail(listId: Int): String = "lists/$listId"
 
     /**
      * The details screen needs the Floppy *library* as well as the media type:
      * a title can be tracked in the TV and in the Anime library at the same
      * time, each with its own status and progress, and Floppy answers with the
      * TV library's copy unless it is told which one is meant.
+     *
+     * A season row also carries its season number. The details screen still
+     * shows the parent show, but list changes have to target the season entry
+     * rather than the show.
      */
-    fun details(source: String, mediaType: String, mediaId: String, library: String? = null): String {
+    fun details(
+        source: String,
+        mediaType: String,
+        mediaId: String,
+        library: String? = null,
+        seasonNumber: Int? = null,
+    ): String {
         val itemType = detailRouteMediaType(mediaType, source)
         val base = "details/$source/$itemType/$mediaId"
-        val wanted = library?.lowercase()?.takeIf { LibraryType.isSupported(it) } ?: return base
-        // The media type already implies the TV library, so it does not have to
-        // be spelled out.
-        if (wanted == LibraryType.forMediaType(itemType)) return base
-        return "$base?library=$wanted"
+        val query = buildList {
+            val wanted = library?.lowercase()?.takeIf { LibraryType.isSupported(it) }
+            // The media type already implies the TV library, so it does not
+            // have to be spelled out.
+            if (wanted != null && wanted != LibraryType.forMediaType(itemType)) {
+                add("library=$wanted")
+            }
+            if (seasonNumber != null && seasonNumber > 0) add("season=$seasonNumber")
+        }
+        return if (query.isEmpty()) base else "$base?${query.joinToString("&")}"
     }
 }
 
@@ -103,7 +124,15 @@ fun DisketarrNavHost(
 
     LaunchedEffect(deepLink) {
         val (source, mediaType, mediaId) = parseDeepLink(deepLink) ?: return@LaunchedEffect
-        navController.navigate(Routes.details(source, mediaType, mediaId, deepLinkLibrary(deepLink))) {
+        navController.navigate(
+            Routes.details(
+                source,
+                mediaType,
+                mediaId,
+                deepLinkLibrary(deepLink),
+                deepLinkSeason(deepLink),
+            ),
+        ) {
             launchSingleTop = true
         }
     }
@@ -133,7 +162,7 @@ fun DisketarrNavHost(
         add(BottomNavItem(Routes.SETTINGS, "Settings", Icons.Default.Settings))
     }
 
-    val showBottomBar = currentRoute !in listOf(Routes.SETUP, Routes.DETAILS)
+    val showBottomBar = currentRoute !in listOf(Routes.SETUP, Routes.DETAILS, Routes.LIST_DETAIL)
     val showAddFab = currentRoute == Routes.SHOWS || currentRoute == Routes.MOVIES
 
     Scaffold(
@@ -207,12 +236,19 @@ fun DisketarrNavHost(
                 ShowsScreen(
                     onOpenDetail = { result, library ->
                         navController.navigate(
-                            Routes.details(result.source, result.mediaType, result.mediaId, library),
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
                         )
                     },
                     onOpenSearch = {
                         navController.navigate(Routes.SEARCH) { launchSingleTop = true }
                     },
+                    onOpenLists = { navController.navigate(Routes.LISTS) { launchSingleTop = true } },
                 )
             }
 
@@ -220,12 +256,19 @@ fun DisketarrNavHost(
                 MoviesScreen(
                     onOpenDetail = { result, library ->
                         navController.navigate(
-                            Routes.details(result.source, result.mediaType, result.mediaId, library),
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
                         )
                     },
                     onOpenSearch = {
                         navController.navigate(Routes.SEARCH) { launchSingleTop = true }
                     },
+                    onOpenLists = { navController.navigate(Routes.LISTS) { launchSingleTop = true } },
                 )
             }
 
@@ -233,12 +276,19 @@ fun DisketarrNavHost(
                 AnimeScreen(
                     onOpenDetail = { result, library ->
                         navController.navigate(
-                            Routes.details(result.source, result.mediaType, result.mediaId, library),
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
                         )
                     },
                     onOpenSearch = {
                         navController.navigate(Routes.SEARCH) { launchSingleTop = true }
                     },
+                    onOpenLists = { navController.navigate(Routes.LISTS) { launchSingleTop = true } },
                 )
             }
 
@@ -246,7 +296,13 @@ fun DisketarrNavHost(
                 SearchScreen(
                     onResultClick = { result, library ->
                         navController.navigate(
-                            Routes.details(result.source, result.mediaType, result.mediaId, library),
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
                         )
                     },
                 )
@@ -254,6 +310,35 @@ fun DisketarrNavHost(
 
             composable(Routes.STATISTICS) {
                 StatisticsScreen()
+            }
+
+            composable(Routes.LISTS) {
+                ListsScreen(
+                    onOpenList = { listId ->
+                        navController.navigate(Routes.listDetail(listId))
+                    },
+                )
+            }
+
+            composable(
+                Routes.LIST_DETAIL,
+                arguments = listOf(navArgument("listId") { type = NavType.StringType }),
+            ) {
+                ListDetailScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDetail = { result, library ->
+                        navController.navigate(
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
+                        )
+                    },
+                    onDeleted = { navController.popBackStack() },
+                )
             }
 
             composable(Routes.SETTINGS) {
@@ -266,6 +351,7 @@ fun DisketarrNavHost(
                             launchSingleTop = true
                         }
                     },
+                    onOpenLists = { navController.navigate(Routes.LISTS) { launchSingleTop = true } },
                 )
             }
 
@@ -276,17 +362,21 @@ fun DisketarrNavHost(
                     navArgument("mediaType") { type = NavType.StringType },
                     navArgument("mediaId") { type = NavType.StringType },
                     navArgument("library") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("season") { type = NavType.IntType; defaultValue = -1 },
                 ),
             ) { backStackEntry ->
                 val source = backStackEntry.arguments?.getString("source").orEmpty()
                 val mediaType = backStackEntry.arguments?.getString("mediaType").orEmpty()
                 val mediaId = backStackEntry.arguments?.getString("mediaId").orEmpty()
                 val library = backStackEntry.arguments?.getString("library").orEmpty()
+                val seasonNumber = backStackEntry.arguments?.getInt("season")
+                    ?.takeIf { it > 0 }
                 DetailsScreen(
                     source = source,
                     mediaType = mediaType,
                     mediaId = mediaId,
                     library = library,
+                    seasonNumber = seasonNumber,
                 )
             }
         }
@@ -329,4 +419,10 @@ private fun deepLinkLibrary(uri: Uri?): String? {
     if (uri == null || uri.scheme != "disketarr") return null
     val requested = uri.getQueryParameter("library") ?: return null
     return requested.takeIf { LibraryType.isSupported(it) }
+}
+
+/** The season a deep link points at, if it names one. */
+private fun deepLinkSeason(uri: Uri?): Int? {
+    if (uri == null || uri.scheme != "disketarr") return null
+    return uri.getQueryParameter("season")?.toIntOrNull()?.takeIf { it > 0 }
 }

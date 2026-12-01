@@ -1,11 +1,16 @@
 package io.github.catadoxy.disketarr.data.network
 
+import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.ListMembership
+import io.github.catadoxy.disketarr.data.model.ListPage
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
 import io.github.catadoxy.disketarr.data.model.SearchResponse
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
 import io.github.catadoxy.disketarr.data.model.TrackedMediaEnvelope
 import io.github.catadoxy.disketarr.data.model.TrackedMediaResponse
+import io.github.catadoxy.disketarr.data.model.UpdateListRequest
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -35,7 +40,50 @@ interface DisketarrApiService {
     suspend fun getServerInfo(): retrofit2.Response<Map<String, Any?>>
 
     @GET("api/v1/lists/")
-    suspend fun getLists(): Map<String, Any?>
+    suspend fun getLists(
+        @Query("search") search: String? = null,
+        @Query("media_type") mediaType: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("limit") limit: Int? = 100,
+        @Query("offset") offset: Int? = 0,
+    ): ListPage
+
+    @GET("api/v1/lists/{list_id}/")
+    suspend fun getList(
+        @Path("list_id") listId: String,
+    ): CustomList
+
+    @POST("api/v1/lists/")
+    suspend fun createList(
+        @Body request: CreateListRequest,
+    ): CustomList
+
+    @PATCH("api/v1/lists/{list_id}/")
+    suspend fun updateList(
+        @Path("list_id") listId: String,
+        @Body request: UpdateListRequest,
+    ): CustomList
+
+    @DELETE("api/v1/lists/{list_id}/")
+    suspend fun deleteList(
+        @Path("list_id") listId: String,
+    ): retrofit2.Response<Unit>
+
+    @GET("api/v1/lists/{list_id}/items/")
+    suspend fun getListItems(
+        @Path("list_id") listId: String,
+        @Query("limit") limit: Int? = 100,
+        @Query("offset") offset: Int? = 0,
+    ): Map<String, Any?>
+
+    @GET("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/")
+    suspend fun getSeasonDetail(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): MediaDetail
 
     @GET("api/v1/user/preferences/")
     suspend fun getUserPreferences(): retrofit2.Response<Map<String, Any?>>
@@ -233,8 +281,12 @@ interface DisketarrApiService {
         @Path("source") source: String,
         @Path("media_id") mediaId: String,
         @Path("list_id") listId: String,
-        @Body request: Map<String, Any> = emptyMap(),
-    ): List<Any>
+        /**
+         * The Floppy library the row came from. A title can be tracked in more
+         * than one library, so this keeps the list write on the same copy.
+         */
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): List<ListMembership>
 
     @DELETE("api/v1/media/{media_type}/{source}/{media_id}/lists/{list_id}/")
     suspend fun removeMediaFromList(
@@ -242,5 +294,30 @@ interface DisketarrApiService {
         @Path("source") source: String,
         @Path("media_id") mediaId: String,
         @Path("list_id") listId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    )
+
+    /**
+     * Season entries use the season-scoped list route. Lists never hold single
+     * episodes, but a list can hold a whole season.
+     */
+    @PUT("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/lists/{list_id}/")
+    suspend fun addSeasonToList(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+        @Path("list_id") listId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): List<ListMembership>
+
+    @DELETE("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/lists/{list_id}/")
+    suspend fun removeSeasonFromList(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+        @Path("list_id") listId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
     )
 }

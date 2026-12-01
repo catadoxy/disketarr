@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
@@ -83,6 +84,7 @@ fun BrowseScreen(
     title: String,
     onOpenDetail: (SearchResult, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenLists: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val filter = uiState.filter
@@ -93,6 +95,9 @@ fun BrowseScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         AppScreenHeader(title = title) {
+            IconButton(onClick = onOpenLists) {
+                Icon(Icons.Default.Bookmarks, contentDescription = "Lists")
+            }
             IconButton(onClick = onOpenSearch) {
                 Icon(Icons.Default.Search, contentDescription = "Search for something to add")
             }

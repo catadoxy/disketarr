@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -80,6 +81,7 @@ import io.github.catadoxy.disketarr.workers.UpcomingReminderWorker
 @Composable
 fun SettingsScreen(
     onResetToSetup: () -> Unit,
+    onOpenLists: () -> Unit,
 ) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -157,6 +159,15 @@ fun SettingsScreen(
                     Icon(Icons.Default.Key, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Login")
+                }
+
+                OutlinedButton(
+                    onClick = onOpenLists,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Bookmarks, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Lists")
                 }
 
                 if (showLoginDialog) {
