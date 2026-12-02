@@ -16,6 +16,7 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Per-series reminder bell
   - Add or remove the title from any of your Floppy lists
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
+- Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
 - History loads 30 items initially for faster first paint
 - Saved server profiles for quick switching
@@ -33,12 +34,12 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 ## Lists
 
 Lists are available from the bookmark icon in the Shows, Movies and Anime
-headers and from **Settings → Lists**.
+headers and from the bottom bar when you add the **Lists** item there.
 
-- Browse every list with its cover, item count, visibility, completion and a
-  **Smart** badge where Floppy marks a list as rule-driven.
+- Browse every list with its cover, item count, visibility, completion, tags and
+  a **Smart** badge where Floppy marks a list as rule-driven.
 - Search lists and load more than the first page without leaving the screen.
-- Create manual lists with a name, description and private/unlisted/public
+- Create manual lists with a name, description, tags and private/unlisted/public
   visibility. Public lists can allow recommendations. Rename or delete a list
   from its detail screen.
 - Open a title and use its **Lists** button to add or remove it, or create a new
@@ -52,6 +53,14 @@ headers and from **Settings → Lists**.
   Floppy's season-specific list routes and keeps the season's library.
 - Missing `lists:read` or `lists:write` scopes are reported as a 403 with the
   exact scope to add in Floppy.
+
+## Bottom navigation
+
+**Settings → Bottom navigation** shows the current order of the bottom bar.
+Move any item up or down to change where it appears. Lists, Stats and Settings
+are always available; the Show/Movie/Anime tabs still follow the Categories
+selection and Floppy's anime library mode. The chosen order is saved locally and
+used on the next launch.
 
 ## Screenshots
 

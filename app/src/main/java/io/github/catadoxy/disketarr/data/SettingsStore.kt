@@ -117,6 +117,14 @@ class SettingsStore(context: Context) {
     private val _categories = MutableStateFlow(Categories())
     val categories: StateFlow<Categories> = _categories.asStateFlow()
 
+    /**
+     * The order of the bottom navigation bar. Reordering this does not change
+     * which categories are enabled; it only changes their position and the
+     * position of Lists/Stats/Settings.
+     */
+    private val _bottomNavOrder = MutableStateFlow(BottomNav.DEFAULT)
+    val bottomNavOrder: StateFlow<List<String>> = _bottomNavOrder.asStateFlow()
+
     data class Categories(
         val selected: Set<String> = emptySet(),
         val available: Set<String> = emptySet(),
@@ -124,9 +132,26 @@ class SettingsStore(context: Context) {
     )
 
     init {
+        _bottomNavOrder.value = readBottomNavOrder()
         animeLibraryMode = prefs.getString(KEY_ANIME_LIBRARY_MODE, AnimeLibraryMode.ANIME)
             ?: AnimeLibraryMode.ANIME
         refreshCategories()
+    }
+
+    private fun readBottomNavOrder(): List<String> {
+        val raw = prefs.getString(KEY_BOTTOM_NAV_ORDER, null) ?: return BottomNav.DEFAULT
+        return runCatching {
+            val array = JSONArray(raw)
+            BottomNav.normalize((0 until array.length()).map { array.optString(it) })
+        }.getOrDefault(BottomNav.DEFAULT)
+    }
+
+    fun saveBottomNavOrder(order: List<String>) {
+        val normalized = BottomNav.normalize(order)
+        val array = JSONArray()
+        normalized.forEach { array.put(it) }
+        prefs.edit().putString(KEY_BOTTOM_NAV_ORDER, array.toString()).apply()
+        _bottomNavOrder.value = normalized
     }
 
     private fun refreshCategories() {
@@ -152,6 +177,8 @@ class SettingsStore(context: Context) {
 
     fun clear() {
         prefs.edit().clear().apply()
+        refreshCategories()
+        _bottomNavOrder.value = BottomNav.DEFAULT
     }
 
     fun recentSearches(limit: Int = 8): List<String> {
@@ -318,6 +345,7 @@ class SettingsStore(context: Context) {
         private const val KEY_REMINDER_LEAD_MINUTES = "reminder_lead_minutes"
         private const val KEY_SELECTED_CATEGORIES = "selected_categories"
         private const val KEY_AVAILABLE_CATEGORIES = "available_categories"
+        private const val KEY_BOTTOM_NAV_ORDER = "bottom_nav_order"
         private const val KEY_ANIME_LIBRARY_MODE = "anime_library_mode"
         private const val KEY_SERIES_REMINDERS = "series_reminders"
         private const val KEY_SAVED_SERVERS = "saved_servers"

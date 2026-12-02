@@ -196,6 +196,7 @@ class ListDetailViewModel @Inject constructor(
         description: String,
         visibility: String,
         allowRecommendations: Boolean,
+        tags: List<String> = emptyList(),
     ) {
         if (_uiState.value.updating) return
         _uiState.update { it.copy(updating = true, actionMessage = null) }
@@ -209,6 +210,7 @@ class ListDetailViewModel @Inject constructor(
                             description = description.trim(),
                             visibility = visibility,
                             allowRecommendations = allowRecommendations && visibility == "public",
+                            tags = tags,
                         ),
                     )
                 }

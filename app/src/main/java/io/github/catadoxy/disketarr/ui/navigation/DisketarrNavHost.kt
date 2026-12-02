@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Settings
@@ -22,6 +23,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.catadoxy.disketarr.data.BottomNav
 import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.ui.screens.AnimeScreen
@@ -140,27 +143,32 @@ fun DisketarrNavHost(
     // The categories that are actually shown: the user's selection, minus the
     // ones Floppy does not have and the ones its anime setting rules out.
     val selectedCategories = categories.effective
+    val navOrder by settingsStore.bottomNavOrder.collectAsStateWithLifecycle()
+
+    val navCandidates = mapOf(
+        BottomNav.TV to BottomNavItem(Routes.SHOWS, "Shows", Icons.Default.LiveTv),
+        BottomNav.MOVIE to BottomNavItem(Routes.MOVIES, "Movies", Icons.Default.Movie),
+        BottomNav.ANIME to BottomNavItem(Routes.ANIME, "Anime", Icons.Default.AutoAwesome),
+        BottomNav.LISTS to BottomNavItem(Routes.LISTS, "Lists", Icons.Default.Bookmarks),
+        BottomNav.STATISTICS to BottomNavItem(Routes.STATISTICS, "Stats", Icons.Default.BarChart),
+        BottomNav.SETTINGS to BottomNavItem(Routes.SETTINGS, "Settings", Icons.Default.Settings),
+    )
+    val bottomNavItems = navOrder.mapNotNull { id ->
+        when {
+            id in BottomNav.CATEGORIES -> navCandidates[id]?.takeIf { id in selectedCategories }
+            else -> navCandidates[id]
+        }
+    }
     val startDestination = if (!settingsStore.isConfigured) {
         Routes.SETUP
-    } else if (selectedCategories.contains("tv")) {
-        Routes.SHOWS
-    } else if (selectedCategories.contains("movie")) {
-        Routes.MOVIES
-    } else if (selectedCategories.contains("anime")) {
-        Routes.ANIME
     } else {
-        Routes.STATISTICS
+        // Keep the launch destination stable while the user rearranges the bar.
+        // Changing NavHost's start destination would rebuild its graph and can
+        // throw the user out of Settings mid-edit.
+        remember { bottomNavItems.firstOrNull()?.route ?: Routes.STATISTICS }
     }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-
-    val bottomNavItems = buildList {
-        if (selectedCategories.contains("tv")) add(BottomNavItem(Routes.SHOWS, "Shows", Icons.Default.LiveTv))
-        if (selectedCategories.contains("movie")) add(BottomNavItem(Routes.MOVIES, "Movies", Icons.Default.Movie))
-        if (selectedCategories.contains("anime")) add(BottomNavItem(Routes.ANIME, "Anime", Icons.Default.AutoAwesome))
-        add(BottomNavItem(Routes.STATISTICS, "Stats", Icons.Default.BarChart))
-        add(BottomNavItem(Routes.SETTINGS, "Settings", Icons.Default.Settings))
-    }
 
     val showBottomBar = currentRoute !in listOf(Routes.SETUP, Routes.DETAILS, Routes.LIST_DETAIL)
     val showAddFab = currentRoute == Routes.SHOWS || currentRoute == Routes.MOVIES
@@ -351,7 +359,6 @@ fun DisketarrNavHost(
                             launchSingleTop = true
                         }
                     },
-                    onOpenLists = { navController.navigate(Routes.LISTS) { launchSingleTop = true } },
                 )
             }
 

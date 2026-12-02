@@ -49,7 +49,7 @@ fun ListPickerSheet(
     state: ListPickerState,
     onDismiss: () -> Unit,
     onToggle: (CustomList, Boolean) -> Unit,
-    onCreate: (String, String, String, Boolean) -> Unit,
+    onCreate: (String, String, String, Boolean, List<String>) -> Unit,
     onRetry: () -> Unit,
 ) {
     var showCreate by remember { mutableStateOf(false) }
@@ -219,8 +219,8 @@ fun ListPickerSheet(
             saving = state.creating,
             error = if (state.actionIsError) state.actionMessage else null,
             onDismiss = { if (!state.creating) showCreate = false },
-            onSave = { name, description, visibility, allowRecommendations ->
-                onCreate(name, description, visibility, allowRecommendations)
+            onSave = { name, description, visibility, allowRecommendations, tags ->
+                onCreate(name, description, visibility, allowRecommendations, tags)
             },
         )
     }

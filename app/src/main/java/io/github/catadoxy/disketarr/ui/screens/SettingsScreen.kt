@@ -19,7 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import io.github.catadoxy.disketarr.MainActivity
 
+import io.github.catadoxy.disketarr.data.BottomNav
 import io.github.catadoxy.disketarr.data.model.LibraryMediaTypes
 import io.github.catadoxy.disketarr.data.network.BaseUrlNormalizer
 import io.github.catadoxy.disketarr.ui.components.ApiTokenField
@@ -81,11 +83,12 @@ import io.github.catadoxy.disketarr.workers.UpcomingReminderWorker
 @Composable
 fun SettingsScreen(
     onResetToSetup: () -> Unit,
-    onOpenLists: () -> Unit,
 ) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val availableCategories by viewModel.availableCategories.collectAsStateWithLifecycle()
+    val navOrder by viewModel.settingsStore.bottomNavOrder.collectAsStateWithLifecycle()
+    val navCategories by viewModel.settingsStore.categories.collectAsStateWithLifecycle()
 
     var selectedCategories by remember { mutableStateOf(viewModel.settingsStore.selectedCategories()) }
 
@@ -113,6 +116,7 @@ fun SettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var showLeadTimeDialog by remember { mutableStateOf(false) }
     var showCategoriesDialog by remember { mutableStateOf(false) }
+    var showNavOrderDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showLoginDialog by remember { mutableStateOf(false) }
     var selectedThemeId by remember { mutableStateOf(viewModel.settingsStore.selectedThemeId) }
@@ -159,15 +163,6 @@ fun SettingsScreen(
                     Icon(Icons.Default.Key, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Login")
-                }
-
-                OutlinedButton(
-                    onClick = onOpenLists,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.Bookmarks, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Lists")
                 }
 
                 if (showLoginDialog) {
@@ -437,6 +432,122 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
+                    text = "Bottom navigation",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Choose the order of the bottom bar. Lists, Stats and " +
+                        "Settings are always shown; hide a library tab with Categories.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { showNavOrderDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Reorder items")
+                }
+                Text(
+                    text = navOrder
+                        .filter { it !in BottomNav.CATEGORIES || it in navCategories.effective }
+                        .joinToString("  →  ") { BottomNav.label(it) },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (navOrder.count { it !in BottomNav.CATEGORIES || it in navCategories.effective } > 5) {
+                    Text(
+                        text = "Five items fit best. Hide a library tab in Categories if the bar is crowded.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (showNavOrderDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showNavOrderDialog = false },
+                        title = { Text("Bottom navigation") },
+                        text = {
+                            Column(
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                navOrder.forEachIndexed { index, id ->
+                                    val isCategory = id in BottomNav.CATEGORIES
+                                    val unavailable = isCategory && id !in availableCategories
+                                    val hidden = isCategory && id !in navCategories.effective
+                                    val note = when {
+                                        unavailable && hidden -> "Hidden · not available"
+                                        unavailable -> "Not available"
+                                        hidden -> "Hidden"
+                                        else -> null
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = BottomNav.label(id),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            if (note != null) {
+                                                Text(
+                                                    text = note,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.settingsStore.saveBottomNavOrder(
+                                                    moveBottomNavItem(navOrder, index, -1),
+                                                )
+                                            },
+                                            enabled = index > 0,
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ArrowUpward,
+                                                contentDescription = "Move ${BottomNav.label(id)} up",
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.settingsStore.saveBottomNavOrder(
+                                                    moveBottomNavItem(navOrder, index, 1),
+                                                )
+                                            },
+                                            enabled = index < navOrder.lastIndex,
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ArrowDownward,
+                                                contentDescription = "Move ${BottomNav.label(id)} down",
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showNavOrderDialog = false }) { Text("Done") }
+                        },
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
                     text = "Saved servers",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -634,6 +745,19 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+/**
+ * Moves one bottom-bar item by [delta] positions. [index] is the item's
+ * current position; the caller recomposes from the persisted order.
+ */
+private fun moveBottomNavItem(order: List<String>, index: Int, delta: Int): List<String> {
+    val target = index + delta
+    if (index !in order.indices || target !in order.indices) return order
+    val updated = order.toMutableList()
+    val item = updated.removeAt(index)
+    updated.add(target, item)
+    return updated
 }
 
 

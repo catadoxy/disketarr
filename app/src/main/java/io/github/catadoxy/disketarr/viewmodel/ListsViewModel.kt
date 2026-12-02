@@ -151,6 +151,7 @@ class ListsViewModel @Inject constructor(
         description: String,
         visibility: String,
         allowRecommendations: Boolean,
+        tags: List<String> = emptyList(),
         onCreated: (CustomList) -> Unit,
     ) {
         if (_uiState.value.creating) return
@@ -164,6 +165,7 @@ class ListsViewModel @Inject constructor(
                             description = description.trim(),
                             visibility = visibility,
                             allowRecommendations = allowRecommendations && visibility == "public",
+                            tags = tags,
                         ),
                     )
                 }

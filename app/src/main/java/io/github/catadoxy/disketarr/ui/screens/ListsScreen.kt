@@ -207,12 +207,13 @@ fun ListsScreen(
                 showCreate = false
                 viewModel.clearActionError()
             },
-            onSave = { name, description, visibility, allowRecommendations ->
+            onSave = { name, description, visibility, allowRecommendations, tags ->
                 viewModel.createList(
                     name = name,
                     description = description,
                     visibility = visibility,
                     allowRecommendations = allowRecommendations,
+                    tags = tags,
                 ) { createdList = it }
             },
         )
@@ -257,6 +258,16 @@ private fun ListCard(list: CustomList, onClick: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (list.tags.isNotEmpty()) {
+                    Text(
+                        text = list.tags.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -340,11 +351,14 @@ internal fun ListEditDialog(
     saving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, visibility: String, allowRecommendations: Boolean) -> Unit,
+    onSave: (String, String, String, Boolean, List<String>) -> Unit,
 ) {
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var description by remember(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
     var visibility by remember(initial?.id) { mutableStateOf(initial?.visibility ?: "private") }
+    var tagsText by remember(initial?.id) {
+        mutableStateOf(initial?.tags.orEmpty().joinToString(", "))
+    }
     var allowRecommendations by remember(initial?.id) {
         mutableStateOf(initial?.allowRecommendations ?: false)
     }
@@ -371,6 +385,15 @@ internal fun ListEditDialog(
                     label = { Text("Description") },
                     minLines = 2,
                     maxLines = 4,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = tagsText,
+                    onValueChange = { tagsText = it },
+                    label = { Text("Tags") },
+                    supportingText = { Text("Separate tags with commas") },
+                    singleLine = true,
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -421,7 +444,13 @@ internal fun ListEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name, description, visibility, allowRecommendations) },
+                onClick = {
+                    val tags = tagsText.split(',')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                    onSave(name, description, visibility, allowRecommendations, tags)
+                },
                 enabled = name.isNotBlank() && !saving,
             ) {
                 if (saving) {

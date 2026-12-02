@@ -237,9 +237,9 @@ fun ListDetailScreen(
             saving = state.updating,
             error = null,
             onDismiss = { showEdit = false },
-            onSave = { name, description, visibility, allowRecommendations ->
+            onSave = { name, description, visibility, allowRecommendations, tags ->
                 showEdit = false
-                viewModel.updateList(name, description, visibility, allowRecommendations)
+                viewModel.updateList(name, description, visibility, allowRecommendations, tags)
             },
         )
     }

@@ -80,6 +80,7 @@ data class CreateListRequest(
     @Json(name = "description") val description: String,
     @Json(name = "visibility") val visibility: String,
     @Json(name = "allow_recommendations") val allowRecommendations: Boolean,
+    @Json(name = "tags") val tags: List<String> = emptyList(),
 )
 
 /**
@@ -93,4 +94,5 @@ data class UpdateListRequest(
     @Json(name = "description") val description: String? = null,
     @Json(name = "visibility") val visibility: String? = null,
     @Json(name = "allow_recommendations") val allowRecommendations: Boolean? = null,
+    @Json(name = "tags") val tags: List<String>? = null,
 )

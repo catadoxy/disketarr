@@ -1191,6 +1191,7 @@ class DetailsViewModel @Inject constructor(
         description: String,
         visibility: String,
         allowRecommendations: Boolean,
+        tags: List<String> = emptyList(),
         seasonNumber: Int? = null,
     ) {
         if (_listPicker.value.creating) return
@@ -1219,6 +1220,7 @@ class DetailsViewModel @Inject constructor(
                             description = description.trim(),
                             visibility = visibility,
                             allowRecommendations = allowRecommendations && visibility == "public",
+                            tags = tags,
                         ),
                     )
                 }

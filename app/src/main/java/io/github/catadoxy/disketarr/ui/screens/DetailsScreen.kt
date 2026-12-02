@@ -298,13 +298,14 @@ fun DetailsScreen(
                     onToggle = { list, checked ->
                         viewModel.toggleListMembership(detail, list, checked, seasonNumber)
                     },
-                    onCreate = { name, description, visibility, allowRecommendations ->
+                    onCreate = { name, description, visibility, allowRecommendations, tags ->
                         viewModel.createListAndAdd(
                             detail = detail,
                             name = name,
                             description = description,
                             visibility = visibility,
                             allowRecommendations = allowRecommendations,
+                            tags = tags,
                             seasonNumber = seasonNumber,
                         )
                     },
