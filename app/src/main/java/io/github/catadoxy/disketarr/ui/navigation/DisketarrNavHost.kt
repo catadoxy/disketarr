@@ -384,6 +384,9 @@ fun DisketarrNavHost(
                     mediaId = mediaId,
                     library = library,
                     seasonNumber = seasonNumber,
+                    onOpenList = { listId ->
+                        navController.navigate(Routes.listDetail(listId))
+                    },
                 )
             }
         }

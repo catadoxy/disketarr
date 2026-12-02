@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Slider
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +79,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.CastMember
@@ -84,6 +90,7 @@ import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.viewmodel.DetailsUiState
 import io.github.catadoxy.disketarr.viewmodel.DetailsViewModel
+import io.github.catadoxy.disketarr.viewmodel.AppearsOnState
 
 import java.util.Locale
 
@@ -137,13 +144,24 @@ fun DetailsScreen(
      * screen still shows the parent show, but list changes target that season.
      */
     seasonNumber: Int? = null,
+    onOpenList: (Int) -> Unit = {},
 ) {
     val viewModel: DetailsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val listPicker by viewModel.listPicker.collectAsStateWithLifecycle()
+    val appearsOn by viewModel.appearsOn.collectAsStateWithLifecycle()
     val historyBusy by viewModel.historyBusy.collectAsStateWithLifecycle()
     val lastActionMessage = actionMessage
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshAppearsOn()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(source, mediaType, mediaId, library) {
         viewModel.load(source, mediaType, mediaId, library)
@@ -165,6 +183,9 @@ fun DetailsScreen(
         is DetailsUiState.Success -> {
             val detail = state.detail
             var showLists by remember(detail.id, detail.mediaId, seasonNumber) { mutableStateOf(false) }
+            LaunchedEffect(detail.id, detail.mediaId, seasonNumber) {
+                viewModel.loadAppearsOn(detail, seasonNumber)
+            }
             val hasEpisodes = state.seasons.isNotEmpty()
             val nextEpisode = state.nextEpisode
             val historyEntries = remember(detail.consumptions) {
@@ -265,14 +286,18 @@ fun DetailsScreen(
                                             detail = detail,
                                             viewModel = viewModel,
                                             actionMessage = lastActionMessage,
-                                            listCount = when {
-                                                listPicker.loaded -> listPicker.memberIds.size
-                                                seasonNumber != null -> null
-                                                else -> detail.lists?.size ?: 0
-                                            },
+                                            appearsOn = appearsOn,
                                             onOpenLists = {
                                                 viewModel.openLists(detail, seasonNumber)
                                                 showLists = true
+                                            },
+                                            onOpenList = onOpenList,
+                                            onRetryAppearsOn = {
+                                                viewModel.loadAppearsOn(
+                                                    detail,
+                                                    seasonNumber,
+                                                    force = true,
+                                                )
                                             },
                                         )
                                     }
@@ -326,6 +351,7 @@ fun DetailsScreen(
                     onDismiss = {
                         showLists = false
                         viewModel.clearListPickerMessage()
+                        viewModel.refreshAppearsOn()
                     },
                     onToggle = { list, checked ->
                         viewModel.toggleListMembership(detail, list, checked, seasonNumber)
@@ -530,8 +556,10 @@ private fun DetailsTab(
     detail: MediaDetail,
     viewModel: DetailsViewModel,
     actionMessage: String?,
-    listCount: Int?,
+    appearsOn: AppearsOnState,
     onOpenLists: () -> Unit,
+    onOpenList: (Int) -> Unit,
+    onRetryAppearsOn: () -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -582,8 +610,14 @@ private fun DetailsTab(
         ) {
             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text(if (listCount == null || listCount == 0) "Add to a list" else "Lists ($listCount)")
+            Text("Manage lists")
         }
+
+        AppearsOnSection(
+            state = appearsOn,
+            onOpenList = onOpenList,
+            onRetry = onRetryAppearsOn,
+        )
 
         SynopsisBlock(detail.synopsis)
 
@@ -595,6 +629,93 @@ private fun DetailsTab(
 
         if (!detail.cast.isNullOrEmpty()) {
             CastSection(detail.cast)
+        }
+    }
+}
+
+@Composable
+private fun AppearsOnSection(
+    state: AppearsOnState,
+    onOpenList: (Int) -> Unit,
+    onRetry: () -> Unit,
+) {
+    if (!state.loading && state.lists.isEmpty() && state.error == null) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Appears on",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+
+        if (state.loading && state.lists.isEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                )
+                Text(
+                    text = "Loading lists\u2026",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        state.error?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(onClick = onRetry) { Text("Retry") }
+        }
+
+        state.lists.forEach { list ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenList(list.id) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = list.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listSummary(list),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

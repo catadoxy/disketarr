@@ -74,6 +74,13 @@ data class HistoryEntryUpdate(
     val notes: String,
 )
 
+/** The read-only "Appears on" lists for a title. */
+data class AppearsOnState(
+    val loading: Boolean = false,
+    val lists: List<CustomList> = emptyList(),
+    val error: String? = null,
+)
+
 /** The next episode to watch: the first unwatched one in the loaded season. */
 val DetailsUiState.Success?.nextEpisode: SeasonEpisode?
     get() = this?.episodes?.firstOrNull { !it.watched }
@@ -319,10 +326,18 @@ class DetailsViewModel @Inject constructor(
     private val _listPicker = MutableStateFlow(ListPickerState())
     val listPicker: StateFlow<ListPickerState> = _listPicker.asStateFlow()
 
+    private val _appearsOn = MutableStateFlow(AppearsOnState())
+    val appearsOn: StateFlow<AppearsOnState> = _appearsOn.asStateFlow()
+
     private var listPickerDetailKey: String? = null
     private var listPickerDetail: MediaDetail? = null
     private var listPickerSeason: Int? = null
     private var listPickerLoadJob: Job? = null
+
+    private var appearsOnDetail: MediaDetail? = null
+    private var appearsOnSeason: Int? = null
+    private var appearsOnKey: String? = null
+    private var appearsOnLoadJob: Job? = null
 
     /** Reload from the server, ignoring the cache. Used by pull-to-refresh. */
     fun reload(source: String, mediaType: String, mediaId: String, library: String = this.library) {
@@ -1137,6 +1152,101 @@ class DetailsViewModel @Inject constructor(
         _actionMessage.value = if (enabled) "Reminders on for this title" else "Reminders off for this title"
     }
 
+    /**
+     * Load the read-only "Appears on" rows for this title.
+     *
+     * Floppy's media detail and its item-lists endpoint return only list ids,
+     * so the names/counts have to be joined from the list index. Season rows use
+     * the season's own memberships rather than the parent show's.
+     */
+    fun loadAppearsOn(detail: MediaDetail, seasonNumber: Int? = null, force: Boolean = false) {
+        val season = seasonFor(detail, seasonNumber)
+        val key = "${detail.source}|${detail.mediaType}|${detail.mediaId}|${season ?: -1}|$library"
+        appearsOnDetail = detail
+        appearsOnSeason = season
+        if (!force && key == appearsOnKey) return
+
+        val changed = key != appearsOnKey
+        appearsOnKey = key
+        appearsOnLoadJob?.cancel()
+        if (changed) {
+            _appearsOn.value = AppearsOnState(loading = true)
+        } else {
+            _appearsOn.update { it.copy(loading = it.lists.isEmpty(), error = null) }
+        }
+        appearsOnLoadJob = viewModelScope.launch {
+            try {
+                val lists = withContext(Dispatchers.IO) {
+                    val service = repository.service()
+                    val source = detail.source
+                    val mediaId = detail.mediaId ?: detail.id?.toString()
+                    if (source.isNullOrBlank() || mediaId.isNullOrBlank()) {
+                        return@withContext emptyList<CustomList>()
+                    }
+                    val memberIds = if (season != null) {
+                        service.getSeasonDetail(
+                            mediaType = "tv",
+                            source = source,
+                            mediaId = mediaId,
+                            seasonNumber = season,
+                            libraryMediaType = requestedLibrary,
+                        ).lists.orEmpty().map { it.listId }
+                    } else {
+                        // Read the title again: the detail held by the screen
+                        // predates any add/remove done in the Manage lists sheet.
+                        service.getMediaDetail(
+                            mediaType = apiMediaType(detail.mediaType, source),
+                            source = source,
+                            mediaId = mediaId,
+                            libraryMediaType = LibraryType.apiParam(library),
+                        ).lists.orEmpty().map { it.listId }
+                    }
+                    fetchListsByIds(service, memberIds)
+                }
+                _appearsOn.update {
+                    it.copy(loading = false, lists = lists, error = null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _appearsOn.update {
+                    it.copy(
+                        loading = false,
+                        error = listErrorMessage(e, write = false),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Re-read memberships after a Manage lists sheet closes or a list screen returns. */
+    fun refreshAppearsOn() {
+        val detail = appearsOnDetail ?: return
+        if (_appearsOn.value.loading) return
+        loadAppearsOn(detail, appearsOnSeason, force = true)
+    }
+
+    private suspend fun fetchListsByIds(
+        service: DisketarrApiService,
+        ids: List<Int>,
+    ): List<CustomList> {
+        if (ids.isEmpty()) return emptyList()
+        val wanted = ids.toSet()
+        val found = linkedMapOf<Int, CustomList>()
+        var offset = 0
+        var total = 1
+        while (found.size < wanted.size && offset < total) {
+            val page = service.getLists(limit = 100, offset = offset)
+            total = page.pagination.total
+            page.results.forEach { list ->
+                if (list.id in wanted) found[list.id] = list
+            }
+            if (page.results.isEmpty()) break
+            offset += page.results.size
+        }
+        return ids.distinct().mapNotNull { found[it] }
+    }
+
     fun openLists(detail: MediaDetail, seasonNumber: Int? = null) {
         val season = seasonFor(detail, seasonNumber)
         val key = "${detail.source}|${detail.mediaType}|${detail.mediaId}|$library|${season ?: -1}"
@@ -1157,7 +1267,7 @@ class DetailsViewModel @Inject constructor(
         } else {
             _listPicker.update { it.copy(actionMessage = null, actionIsError = false) }
         }
-        if (!_listPicker.value.loaded && !_listPicker.value.loading) {
+        if (!_listPicker.value.loading) {
             loadLists()
         }
     }
@@ -1168,28 +1278,43 @@ class DetailsViewModel @Inject constructor(
         _listPicker.update { it.copy(loading = true, error = null) }
         listPickerLoadJob = viewModelScope.launch {
             try {
-                val (page, seasonMemberIds) = withContext(Dispatchers.IO) {
+                val (page, memberIds) = withContext(Dispatchers.IO) {
                     val service = repository.service()
                     val detail = listPickerDetail
                     val season = listPickerSeason
                     coroutineScope {
                         val listsRequest = async { service.getLists(limit = 100) }
-                        val seasonRequest = if (season != null && detail != null) {
+                        val memberIdsRequest = if (detail != null) {
                             async {
                                 val source = detail.source.orEmpty()
                                 val mediaId = detail.mediaId ?: detail.id?.toString().orEmpty()
-                                service.getSeasonDetail(
-                                    mediaType = "tv",
-                                    source = source,
-                                    mediaId = mediaId,
-                                    seasonNumber = season,
-                                    libraryMediaType = requestedLibrary,
-                                ).lists.orEmpty().map { it.listId }.toSet()
+                                if (source.isBlank() || mediaId.isBlank()) {
+                                    return@async emptySet<Int>()
+                                }
+                                val membership = if (season != null) {
+                                    service.getSeasonDetail(
+                                        mediaType = "tv",
+                                        source = source,
+                                        mediaId = mediaId,
+                                        seasonNumber = season,
+                                        libraryMediaType = requestedLibrary,
+                                    )
+                                } else {
+                                    // The screen's detail can predate a change
+                                    // made from this sheet, so re-read it.
+                                    service.getMediaDetail(
+                                        mediaType = apiMediaType(detail.mediaType, source),
+                                        source = source,
+                                        mediaId = mediaId,
+                                        libraryMediaType = LibraryType.apiParam(library),
+                                    )
+                                }
+                                membership.lists.orEmpty().map { it.listId }.toSet()
                             }
                         } else {
                             null
                         }
-                        listsRequest.await() to seasonRequest?.await()
+                        listsRequest.await() to memberIdsRequest?.await()
                     }
                 }
                 _listPicker.update {
@@ -1197,7 +1322,7 @@ class DetailsViewModel @Inject constructor(
                         loading = false,
                         loaded = true,
                         lists = page.results,
-                        memberIds = seasonMemberIds ?: it.memberIds,
+                        memberIds = memberIds ?: it.memberIds,
                         error = null,
                     )
                 }

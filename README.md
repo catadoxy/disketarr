@@ -18,6 +18,7 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
+- "Appears on" section on a title: see every list it belongs to and open one directly
 - Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
 - History loads 30 items initially for faster first paint
@@ -44,8 +45,7 @@ headers and from the bottom bar when you add the **Lists** item there.
 - Create manual lists with a name, description, tags and private/unlisted/public
   visibility. Public lists can allow recommendations. Rename or delete a list
   from its detail screen.
-- Open a title and use its **Lists** button to add or remove it, or create a new
-  list and add the title in one step.
+- Open a title: an **Appears on** section shows every list containing it. Tap a list to open it; **Manage lists** adds or removes the title, or creates a new list and adds the title in one step.
 - List detail shows every title with pagination, pull-to-refresh, removal and a
   link back to the media detail screen.
 - Smart lists are read-only in the app: Floppy fills them from their rules, so
