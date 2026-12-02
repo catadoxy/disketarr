@@ -142,11 +142,14 @@ fun DetailsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val listPicker by viewModel.listPicker.collectAsStateWithLifecycle()
+    val historyBusy by viewModel.historyBusy.collectAsStateWithLifecycle()
     val lastActionMessage = actionMessage
 
     LaunchedEffect(source, mediaType, mediaId, library) {
         viewModel.load(source, mediaType, mediaId, library)
     }
+
+    var selectedTab by remember(mediaType, source, mediaId) { mutableIntStateOf(0) }
 
     when (val state = uiState) {
         is DetailsUiState.Loading -> {
@@ -162,12 +165,23 @@ fun DetailsScreen(
         is DetailsUiState.Success -> {
             val detail = state.detail
             var showLists by remember(detail.id, detail.mediaId, seasonNumber) { mutableStateOf(false) }
-            var selectedTab by remember(mediaType, source, mediaId) { mutableIntStateOf(0) }
             val hasEpisodes = state.seasons.isNotEmpty()
             val nextEpisode = state.nextEpisode
+            val historyEntries = remember(detail.consumptions) {
+                detail.consumptions.orEmpty().sortedByDescending {
+                    it.created ?: it.progressedAt ?: ""
+                }
+            }
+            val hasHistory = historyEntries.isNotEmpty() &&
+                seasonNumber == null &&
+                (
+                    detail.mediaType.equals("movie", ignoreCase = true) ||
+                        isShowMediaType(detail.mediaType)
+                    )
             val tabs = buildList {
                 add("Overview")
                 if (hasEpisodes) add("Episodes")
+                if (hasHistory) add("History")
             }
             val activeTab = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
 
@@ -263,7 +277,25 @@ fun DetailsScreen(
                                         )
                                     }
 
-                                    else -> state.seasons.forEach { summary ->
+                                    "History" -> {
+                                        DetailsHistoryTab(
+                                            entries = historyEntries,
+                                            actionMessage = lastActionMessage,
+                                            busy = historyBusy,
+                                            canLogAnotherWatch = detail.mediaType.equals(
+                                                "movie",
+                                                ignoreCase = true,
+                                            ),
+                                            onLogAnotherWatch = {
+                                                viewModel.logAnotherWatch(detail)
+                                            },
+                                            onSaveEntry = { entry, update ->
+                                                viewModel.updateHistoryEntry(detail, entry, update)
+                                            },
+                                        )
+                                    }
+
+                                    "Episodes" -> state.seasons.forEach { summary ->
                                         SeasonSection(
                                             summary = summary,
                                             selectedSeason = state.selectedSeason,

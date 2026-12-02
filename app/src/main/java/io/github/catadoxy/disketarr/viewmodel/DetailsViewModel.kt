@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.Consumption
 import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.MediaDetail
@@ -61,6 +62,16 @@ data class ListPickerState(
     val actionMessage: String? = null,
     val actionIsError: Boolean = false,
     val loaded: Boolean = false,
+)
+
+/** The fields the history-entry editor can change. */
+data class HistoryEntryUpdate(
+    val status: Int?,
+    val score: Double?,
+    val progress: Double?,
+    val startDate: String?,
+    val endDate: String?,
+    val notes: String,
 )
 
 /** The next episode to watch: the first unwatched one in the loaded season. */
@@ -263,6 +274,19 @@ class DetailsViewModel @Inject constructor(
             else -> library
         }
 
+    /**
+     * The library selector for a title-level consumption.
+     *
+     * Floppy's TV library is the default; anime must be named explicitly. A
+     * show's consumption is not an episode entry, so sending `episode` here
+     * makes the PATCH/DELETE miss (404).
+     */
+    private val consumptionLibraryParam: String?
+        get() = when (library) {
+            LibraryType.ANIME, LibraryType.SEASON, LibraryType.EPISODE -> library
+            else -> null
+        }
+
     /** The season a list change targets, or null for a show/movie entry. */
     private fun seasonFor(detail: MediaDetail, seasonNumber: Int?): Int? =
         seasonNumber?.takeIf { it > 0 }?.takeIf {
@@ -275,6 +299,10 @@ class DetailsViewModel @Inject constructor(
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _historyBusy = MutableStateFlow(false)
+    /** True while a rewatch or a history edit is in flight. */
+    val historyBusy: StateFlow<Boolean> = _historyBusy.asStateFlow()
 
     private val _listPicker = MutableStateFlow(ListPickerState())
     val listPicker: StateFlow<ListPickerState> = _listPicker.asStateFlow()
@@ -737,6 +765,129 @@ class DetailsViewModel @Inject constructor(
         }
     }
 
+    /** Append a new completed consumption instead of changing the existing one. */
+    fun logAnotherWatch(detail: MediaDetail) {
+        if (_historyBusy.value) return
+        if (isShowMediaType(detail.mediaType)) {
+            _actionMessage.value = "Floppy keeps one show-level history entry. " +
+                "Log repeat TV watches per season or episode in Floppy."
+            return
+        }
+        val source = detail.source?.takeIf { it.isNotBlank() } ?: run {
+            _actionMessage.value = "Could not identify this media."
+            return
+        }
+        val mediaId = detail.mediaId ?: detail.id?.toString() ?: run {
+            _actionMessage.value = "Could not identify this media."
+            return
+        }
+        _historyBusy.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val progress = (detail.maxProgress?.toDouble() ?: 100.0).coerceIn(0.0, 100.0)
+                    val response = repository.service().trackMedia(
+                        mediaType = detail.mediaType,
+                        request = buildNewConsumptionRequest(
+                            detail = detail,
+                            status = MediaStatus.COMPLETED,
+                            progress = progress,
+                            library = library,
+                        ),
+                    )
+                    _actionMessage.value = "Logged another watch" +
+                        (response.consumptionId?.let { " (#$it)" } ?: "")
+                    appCache.invalidateAfterWrite(
+                        appCache.detailKey(detail.mediaType, source, mediaId, library),
+                    )
+                }
+                try {
+                    refreshHistoryDetail(detail)
+                } catch (_: Exception) {
+                    // The write succeeded; a stale list will refresh on reload.
+                }
+            } catch (e: Exception) {
+                _actionMessage.value = "Log watch failed: ${e.message ?: "unknown error"}"
+            } finally {
+                _historyBusy.value = false
+            }
+        }
+    }
+
+    /** Update one exact history entry (status, score, progress, dates, notes). */
+    fun updateHistoryEntry(
+        detail: MediaDetail,
+        entry: Consumption,
+        update: HistoryEntryUpdate,
+    ) {
+        if (_historyBusy.value) return
+        val source = detail.source?.takeIf { it.isNotBlank() } ?: run {
+            _actionMessage.value = "Could not identify this media."
+            return
+        }
+        val mediaId = detail.mediaId ?: detail.id?.toString() ?: run {
+            _actionMessage.value = "Could not identify this media."
+            return
+        }
+        _historyBusy.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.service().updateMediaConsumption(
+                        mediaType = detail.mediaType,
+                        source = source,
+                        mediaId = mediaId,
+                        consumptionId = entry.consumptionId.toString(),
+                        // The consumption belongs to the show/movie, not to an
+                        // episode. TV is Floppy's default; anime is the only
+                        // library that has to be named.
+                        libraryMediaType = consumptionLibraryParam,
+                        request = buildMediaUpdateRequest(
+                            score = update.score,
+                            status = update.status,
+                            progress = update.progress,
+                            startDate = update.startDate,
+                            endDate = update.endDate,
+                            notes = update.notes,
+                        ),
+                    )
+                    _actionMessage.value = "Watch entry updated."
+                    appCache.invalidateAfterWrite(
+                        appCache.detailKey(detail.mediaType, source, mediaId, library),
+                    )
+                }
+                try {
+                    refreshHistoryDetail(detail)
+                } catch (_: Exception) {
+                    // The update succeeded; a stale list will refresh on reload.
+                }
+            } catch (e: Exception) {
+                _actionMessage.value = "Update watch entry failed: ${e.message ?: "unknown error"}"
+            } finally {
+                _historyBusy.value = false
+            }
+        }
+    }
+
+    /**
+     * Refresh the detail without switching the whole screen back to Loading,
+     * so the History tab stays selected while a rewatch/edit is applied.
+     */
+    private suspend fun refreshHistoryDetail(detail: MediaDetail) {
+        val source = detail.source?.takeIf { it.isNotBlank() } ?: return
+        val mediaId = detail.mediaId ?: detail.id?.toString() ?: return
+        val refreshed = withContext(Dispatchers.IO) {
+            repository.service().getMediaDetail(
+                mediaType = apiMediaType(detail.mediaType, source),
+                source = source,
+                mediaId = mediaId,
+                libraryMediaType = LibraryType.apiParam(library),
+            )
+        }
+        val current = _uiState.value as? DetailsUiState.Success ?: return
+        _uiState.value = current.copy(detail = refreshed)
+    }
+
     fun markWatched(detail: MediaDetail) {
         viewModelScope.launch {
             try {
@@ -760,7 +911,7 @@ class DetailsViewModel @Inject constructor(
                         source = source,
                         mediaId = mediaId,
                         consumptionId = existing.consumptionId.toString(),
-                        libraryMediaType = LibraryType.episodeLibrary(library),
+                        libraryMediaType = consumptionLibraryParam,
                         request = buildMediaUpdateRequest(
                             score = existing.score,
                             status = MediaStatus.COMPLETED,
@@ -811,7 +962,7 @@ class DetailsViewModel @Inject constructor(
                         source = source,
                         mediaId = mediaId,
                         consumptionId = existing.consumptionId.toString(),
-                        libraryMediaType = LibraryType.episodeLibrary(library),
+                        libraryMediaType = consumptionLibraryParam,
                         request = buildMediaUpdateRequest(
                             score = score,
                             status = existing.status,
@@ -905,7 +1056,7 @@ class DetailsViewModel @Inject constructor(
                         source = source,
                         mediaId = mediaId,
                         consumptionId = existing.consumptionId.toString(),
-                        libraryMediaType = LibraryType.episodeLibrary(library),
+                        libraryMediaType = consumptionLibraryParam,
                         request = buildMediaUpdateRequest(
                             score = existing.score,
                             status = MediaStatus.PLANNING,
@@ -939,7 +1090,7 @@ class DetailsViewModel @Inject constructor(
                         mediaType = mediaType,
                         source = source,
                         mediaId = mediaId,
-                        libraryMediaType = LibraryType.episodeLibrary(library),
+                        libraryMediaType = consumptionLibraryParam,
                     )
                     if (!response.isSuccessful && response.code() != 204) {
                         _actionMessage.value = "Untrack failed: HTTP ${response.code()}"

@@ -14,6 +14,8 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Rating (0.0–10.0 slider)
   - Season & episode progress for shows
   - Per-series reminder bell
+  - Per-title watch history with editable entries
+  - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
 - Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
@@ -61,6 +63,16 @@ Move any item up or down to change where it appears. Lists, Stats and Settings
 are always available; the Show/Movie/Anime tabs still follow the Categories
 selection and Floppy's anime library mode. The chosen order is saved locally and
 used on the next launch.
+
+## Watch history
+
+A movie or show with history has a **History** tab on its detail page. It lists
+each recorded watch with its status, score, progress, dates and notes. Tap the
+edit button on an entry to change those fields.
+
+For movies, **Log another watch** appends a new history entry. Floppy keeps only
+one show-level history entry for a TV series, so repeat TV watches are logged per
+season or episode in Floppy rather than from this tab.
 
 ## Screenshots
 
