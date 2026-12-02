@@ -143,4 +143,18 @@ class DetailsViewModelTest {
         assertEquals("Fool Night", request.title)
         assertEquals("tv", request.libraryMediaType)
     }
+
+    @Test
+    fun a_movie_always_resolves_to_the_movie_library() {
+        // The movie route implies its library, so callers often omit the hint.
+        // Treating a missing hint as TV made list removals target TV.
+        assertEquals(LibraryType.MOVIE, preferredLibraryFor("movie", ""))
+        assertEquals(LibraryType.MOVIE, preferredLibraryFor("movie", LibraryType.TV))
+    }
+
+    @Test
+    fun a_show_keeps_its_requested_library() {
+        assertEquals(LibraryType.ANIME, preferredLibraryFor("tv", LibraryType.ANIME))
+        assertEquals(LibraryType.TV, preferredLibraryFor("tv", ""))
+    }
 }

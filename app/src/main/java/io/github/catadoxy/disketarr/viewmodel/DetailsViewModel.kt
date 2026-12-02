@@ -155,6 +155,18 @@ internal fun apiMediaType(mediaType: String, source: String? = null): String =
         else -> mediaType
     }
 
+/**
+ * The library a detail screen should ask for.
+ *
+ * The movie route already implies the Movies library, but callers often omit
+ * the `library` hint. Defaulting a movie to TV made list writes target the
+ * TV library and fail.
+ */
+internal fun preferredLibraryFor(mediaType: String, requested: String): String = when {
+    mediaType.equals("movie", ignoreCase = true) -> LibraryType.MOVIE
+    else -> requested.lowercase().takeIf { LibraryType.isSupported(it) } ?: LibraryType.TV
+}
+
 fun buildTrackRequest(
     mediaType: String,
     source: String,
@@ -323,7 +335,7 @@ class DetailsViewModel @Inject constructor(
     }
 
     fun load(source: String, mediaType: String, mediaId: String, library: String = LibraryType.TV) {
-        this.library = library.lowercase().takeIf { LibraryType.isSupported(it) } ?: LibraryType.TV
+        this.library = preferredLibraryFor(mediaType, library)
         this.requestedLibrary = this.library
         val cacheKey = appCache.detailKey(mediaType, source, mediaId, this.library)
 
@@ -631,7 +643,7 @@ class DetailsViewModel @Inject constructor(
         source: String,
         mediaId: String,
     ): Pair<MediaDetail, String> {
-        val preferred = LibraryType.apiParam(library) ?: LibraryType.forMediaType(mediaType)
+        val preferred = preferredLibraryFor(mediaType, library)
         val candidates = libraryCandidates(mediaType, preferred)
         var first: MediaDetail? = null
         for (candidate in candidates) {
