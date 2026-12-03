@@ -5,10 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListUsernamesRequest
 import io.github.catadoxy.disketarr.data.model.SearchResult
 import io.github.catadoxy.disketarr.data.model.UpdateListRequest
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
+import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +36,26 @@ data class ListDetailUiState(
     val deleting: Boolean = false,
 )
 
+/**
+ * The sharing sheet's state.
+ *
+ * Floppy's list payload already carries everyone's username, so the sheet can
+ * open with real data immediately. The two GET routes then decide whether the
+ * current user may edit the shares: a 403 means this is a viewer and the sheet
+ * stays read-only.
+ */
+data class ListSharingState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val readOnly: Boolean = false,
+    val owner: String = "",
+    val collaborators: List<String> = emptyList(),
+    val viewers: List<String> = emptyList(),
+    val updating: Boolean = false,
+    val error: String? = null,
+    val actionMessage: String? = null,
+)
+
 @HiltViewModel
 class ListDetailViewModel @Inject constructor(
     private val repository: DisketarrRepository,
@@ -43,6 +66,9 @@ class ListDetailViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ListDetailUiState())
     val uiState: StateFlow<ListDetailUiState> = _uiState.asStateFlow()
+
+    private val _sharing = MutableStateFlow(ListSharingState())
+    val sharing: StateFlow<ListSharingState> = _sharing.asStateFlow()
 
     init {
         load()
@@ -254,6 +280,154 @@ class ListDetailViewModel @Inject constructor(
         }
     }
 
+    fun openSharing() {
+        val list = _uiState.value.list ?: return
+        if (_sharing.value.loading) return
+        val seed = ListSharingState(
+            owner = list.owner?.username.orEmpty(),
+            collaborators = list.collaborators.mapNotNull { it.username },
+            viewers = list.viewers.mapNotNull { it.username },
+        )
+        _sharing.value = seed.copy(loading = true)
+        viewModelScope.launch {
+            try {
+                val (collaborators, viewers) = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val collaboratorsRequest = async {
+                            repository.service().getListCollaborators(listId)
+                        }
+                        val viewersRequest = async {
+                            repository.service().getListViewers(listId)
+                        }
+                        collaboratorsRequest.await() to viewersRequest.await()
+                    }
+                }
+                _sharing.value = seed.copy(
+                    loading = false,
+                    loaded = true,
+                    owner = collaborators.owner.ifBlank { seed.owner },
+                    collaborators = collaborators.collaborators,
+                    viewers = viewers.viewers,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: HttpException) {
+                // Viewers can read the list (and therefore its share lists) but
+                // cannot open the editable sharing routes.
+                _sharing.value = if (error.code() == 403) {
+                    seed.copy(loading = false, loaded = true, readOnly = true)
+                } else {
+                    seed.copy(loading = false, error = sharingErrorMessage(error))
+                }
+            } catch (error: Exception) {
+                _sharing.value = seed.copy(
+                    loading = false,
+                    error = sharingErrorMessage(error),
+                )
+            }
+        }
+    }
+
+    fun closeSharing() {
+        _sharing.value = ListSharingState()
+    }
+
+    fun addCollaborator(username: String) {
+        val name = username.trim()
+        val state = _sharing.value
+        if (name.isBlank() || state.readOnly || state.updating) return
+        if (name.equals(state.owner, ignoreCase = true) ||
+            state.collaborators.any { it.equals(name, ignoreCase = true) }
+        ) {
+            _sharing.update { it.copy(actionMessage = "$name is already the owner or a collaborator.") }
+            return
+        }
+        saveCollaborators(state.collaborators + name)
+    }
+
+    fun removeCollaborator(username: String) {
+        val state = _sharing.value
+        if (state.readOnly || state.updating) return
+        saveCollaborators(state.collaborators.filterNot { it == username })
+    }
+
+    fun addViewer(username: String) {
+        val name = username.trim()
+        val state = _sharing.value
+        if (name.isBlank() || state.readOnly || state.updating) return
+        if (state.collaborators.any { it.equals(name, ignoreCase = true) }) {
+            _sharing.update { it.copy(actionMessage = "$name is already a collaborator.") }
+            return
+        }
+        if (name.equals(state.owner, ignoreCase = true) ||
+            state.viewers.any { it.equals(name, ignoreCase = true) }
+        ) {
+            _sharing.update { it.copy(actionMessage = "$name is already the owner or a viewer.") }
+            return
+        }
+        saveViewers(state.viewers + name)
+    }
+
+    fun removeViewer(username: String) {
+        val state = _sharing.value
+        if (state.readOnly || state.updating) return
+        saveViewers(state.viewers.filterNot { it == username })
+    }
+
+    private fun saveCollaborators(usernames: List<String>) {
+        _sharing.update { it.copy(updating = true, error = null, actionMessage = null) }
+        viewModelScope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    repository.service().updateListCollaborators(
+                        listId,
+                        ListUsernamesRequest(usernames),
+                    )
+                }
+                _sharing.update {
+                    it.copy(
+                        updating = false,
+                        collaborators = response.collaborators,
+                        actionMessage = "Collaborators updated.",
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _sharing.update {
+                    it.copy(updating = false, error = sharingErrorMessage(error))
+                }
+            }
+        }
+    }
+
+    private fun saveViewers(usernames: List<String>) {
+        _sharing.update { it.copy(updating = true, error = null, actionMessage = null) }
+        viewModelScope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    repository.service().updateListViewers(
+                        listId,
+                        ListUsernamesRequest(usernames),
+                    )
+                }
+                _sharing.update {
+                    it.copy(
+                        updating = false,
+                        viewers = response.viewers,
+                        actionMessage = "View-only sharing updated.",
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _sharing.update {
+                    it.copy(updating = false, error = sharingErrorMessage(error))
+                }
+            }
+        }
+    }
+
     fun clearActionMessage() {
         _uiState.update { it.copy(actionMessage = null) }
     }
@@ -267,5 +441,38 @@ class ListDetailViewModel @Inject constructor(
 
     private companion object {
         const val PAGE_SIZE = 100
+    }
+}
+
+/** A message for a failed sharing read or write. */
+internal fun sharingErrorMessage(error: Throwable): String {
+    val http = error as? HttpException
+    if (http?.code() == 404) {
+        val body = runCatching { http.response()?.errorBody()?.string() }.getOrNull()
+        // Floppy sends {"detail": "Unknown usernames.", "missing": ["name"]}.
+        // A tiny extraction keeps the message useful without a JSON dependency in
+        // the unit-test JVM, where the Android org.json stubs are not real.
+        val missing = Regex(
+            "\"missing\"\\s*:\\s*\\[(.*?)]",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(body.orEmpty())
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.split(',')
+            ?.map { it.trim().trim('"') }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString(", ")
+            return "Unknown username${if (missing.size == 1) "" else "s"}: $names."
+        }
+        return "That list or username no longer exists on Floppy."
+    }
+    return when {
+        http?.code() == 403 ->
+            "You do not have permission to change sharing for this list."
+        http?.code() == 400 -> "Floppy rejected those usernames."
+        error is IOException -> "Could not reach the server. Check the connection and try again."
+        else -> "Sharing request failed: ${error.message ?: "unknown error"}"
     }
 }

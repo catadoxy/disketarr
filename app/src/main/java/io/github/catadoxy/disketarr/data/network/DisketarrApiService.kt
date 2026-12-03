@@ -2,12 +2,17 @@ package io.github.catadoxy.disketarr.data.network
 
 import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.ListCollaboratorsResponse
 import io.github.catadoxy.disketarr.data.model.ListMembership
 import io.github.catadoxy.disketarr.data.model.ListPage
+import io.github.catadoxy.disketarr.data.model.ListUsernamesRequest
+import io.github.catadoxy.disketarr.data.model.ListViewersResponse
 import io.github.catadoxy.disketarr.data.model.MediaDetail
+import io.github.catadoxy.disketarr.data.model.MediaDetailPage
 import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
 import io.github.catadoxy.disketarr.data.model.PersonProfile
 import io.github.catadoxy.disketarr.data.model.SearchResponse
+import io.github.catadoxy.disketarr.data.model.StudioProfile
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
 import io.github.catadoxy.disketarr.data.model.TrackedMediaEnvelope
 import io.github.catadoxy.disketarr.data.model.TrackedMediaResponse
@@ -69,6 +74,28 @@ interface DisketarrApiService {
     suspend fun deleteList(
         @Path("list_id") listId: String,
     ): retrofit2.Response<Unit>
+
+    @GET("api/v1/lists/{list_id}/collaborators/")
+    suspend fun getListCollaborators(
+        @Path("list_id") listId: String,
+    ): ListCollaboratorsResponse
+
+    @PUT("api/v1/lists/{list_id}/collaborators/")
+    suspend fun updateListCollaborators(
+        @Path("list_id") listId: String,
+        @Body request: ListUsernamesRequest,
+    ): ListCollaboratorsResponse
+
+    @GET("api/v1/lists/{list_id}/viewers/")
+    suspend fun getListViewers(
+        @Path("list_id") listId: String,
+    ): ListViewersResponse
+
+    @PUT("api/v1/lists/{list_id}/viewers/")
+    suspend fun updateListViewers(
+        @Path("list_id") listId: String,
+        @Body request: ListUsernamesRequest,
+    ): ListViewersResponse
 
     @GET("api/v1/lists/{list_id}/items/")
     suspend fun getListItems(
@@ -205,6 +232,17 @@ interface DisketarrApiService {
     ): MediaDetail
 
     /**
+     * The native detail-page contract. It carries the linked production
+     * companies in `secondary.studios_linked`; only that block is used here.
+     */
+    @GET("api/v1/media/{media_type}/{source}/{media_id}/detail/")
+    suspend fun getMediaDetailPage(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+    ): MediaDetailPage
+
+    /**
      * A person or author profile with the first page of their filmography.
      *
      * Floppy runs its web profile and returns the same JSON contract here. A
@@ -219,6 +257,13 @@ interface DisketarrApiService {
         @Query("credits_page") creditsPage: Int? = null,
         @Query("watched_page") watchedPage: Int? = null,
     ): PersonProfile
+
+    /** A production company profile with the titles it is credited on. */
+    @GET("api/v1/studios/{source}/{studio_id}/")
+    suspend fun getStudio(
+        @Path("source") source: String,
+        @Path("studio_id") studioId: String,
+    ): StudioProfile
 
     /**
      * Seasons of a show. Unlike the show detail payload - which only carries an

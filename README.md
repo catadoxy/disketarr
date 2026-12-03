@@ -18,6 +18,7 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
   - Cast and full crew lists, with tappable person profiles: Watched Content first, then Filmography
+  - Tappable production companies with studio profiles and credited titles
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, sort them like the web UI, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
 - "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen
 - Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
@@ -50,6 +51,9 @@ headers and from the bottom bar when you add the **Lists** item there.
 - Create manual lists with a name, description, tags and private/unlisted/public
   visibility. Public lists can allow recommendations. Rename or delete a list
   from its detail screen.
+- Manage sharing from a list: see the owner, add or remove collaborators who can
+  edit it, and add or remove view-only users. Usernames must be typed exactly;
+  Floppy's app API has no global user search.
 - Open a title: an **Appears on (n)** button opens every list containing it as
   the same cards used on the Lists screen. **Manage lists** adds or removes the
   title, or creates a new list and adds the title in one step.
@@ -118,9 +122,9 @@ under **Floppy → Settings → Integrations → App tokens**, and tick exactly 
 
 | Scope | What the app uses it for |
 | --- | --- |
-| `catalog:read` | Search, the Discover rows, and person filmographies |
-| `lists:read` | Your Floppy lists and the titles in them |
-| `lists:write` | Creating, editing and deleting lists, and adding or removing titles |
+| `catalog:read` | Search, the Discover rows, person filmographies, and studio profiles |
+| `lists:read` | Your Floppy lists, the titles in them, and their sharing details |
+| `lists:write` | Creating, editing and deleting lists, adding or removing titles, and managing collaborators/viewers |
 | `statistics:read` | The Statistics tab |
 | `user:read` | Reading Floppy's *anime library mode*, which decides whether the app shows an Anime tab |
 | `watchlist:read` | The library: the Shows/Movies/Anime tabs, tracked-media lists, details, seasons and episodes, history, and the calendar behind the Upcoming tab |

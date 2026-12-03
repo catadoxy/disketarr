@@ -34,6 +34,8 @@ data class MediaDetail(
     @Json(name = "imdb_rating_count") val imdbRatingCount: Int? = null,
     @Json(name = "cast") val cast: List<CastMember>? = null,
     @Json(name = "crew") val crew: List<CrewMember>? = null,
+    /** Production companies with the IDs needed to open their profiles. */
+    @Json(name = "studios_linked") val studiosLinked: List<LinkedStudio>? = null,
     @Json(name = "details") val details: Details? = null,
     /**
      * Disketarr returns a map of related-group name to items, e.g.
@@ -73,6 +75,20 @@ data class CrewMember(
     @Json(name = "role") val job: String? = null,
     @Json(name = "image") val image: String? = null,
     @Json(name = "order") val order: Int? = null,
+)
+
+/**
+ * A production company linked from a media detail.
+ *
+ * The web detail contract sends these as `studios_linked`, separate from the
+ * plain `details.studios` names, so the app can open a studio profile.
+ */
+@JsonClass(generateAdapter = true)
+data class LinkedStudio(
+    @Json(name = "source") val source: String = "",
+    @Json(name = "studio_id") val studioId: String = "",
+    @Json(name = "name") val name: String = "",
+    @Json(name = "logo") val logo: String? = null,
 )
 
 /**

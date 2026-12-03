@@ -183,7 +183,7 @@ private fun PersonContent(
             }
         } else {
             items(profile.watched) { credit ->
-                PersonCreditCard(
+                CreditCard(
                     credit = credit,
                     onClick = { openCredit(credit) },
                 )
@@ -219,7 +219,7 @@ private fun PersonContent(
             }
         } else {
             items(profile.filmography) { credit ->
-                PersonCreditCard(
+                CreditCard(
                     credit = credit,
                     onClick = { openCredit(credit) },
                 )
@@ -385,7 +385,7 @@ private fun PersonPortrait(
 }
 
 @Composable
-private fun PersonCreditCard(
+internal fun CreditCard(
     credit: PersonCredit,
     onClick: () -> Unit,
 ) {

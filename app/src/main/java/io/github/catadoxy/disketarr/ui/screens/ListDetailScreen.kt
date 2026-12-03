@@ -63,8 +63,10 @@ fun ListDetailScreen(
 ) {
     val viewModel: ListDetailViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sharing by viewModel.sharing.collectAsStateWithLifecycle()
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showSharing by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SearchResult?>(null) }
 
@@ -100,7 +102,7 @@ fun ListDetailScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (state.list != null && state.list?.isSmart == false) {
+            if (state.list != null) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "List actions")
@@ -109,20 +111,32 @@ fun ListDetailScreen(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
                     ) {
+                        if (state.list?.isSmart == false) {
+                            DropdownMenuItem(
+                                text = { Text("Edit list") },
+                                onClick = {
+                                    showMenu = false
+                                    showEdit = true
+                                },
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text("Edit list") },
+                            text = { Text("Manage sharing") },
                             onClick = {
                                 showMenu = false
-                                showEdit = true
+                                showSharing = true
+                                viewModel.openSharing()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("Delete list") },
-                            onClick = {
-                                showMenu = false
-                                showDelete = true
-                            },
-                        )
+                        if (state.list?.isSmart == false) {
+                            DropdownMenuItem(
+                                text = { Text("Delete list") },
+                                onClick = {
+                                    showMenu = false
+                                    showDelete = true
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -269,6 +283,20 @@ fun ListDetailScreen(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    if (showSharing) {
+        ListSharingDialog(
+            state = sharing,
+            onDismiss = {
+                showSharing = false
+                viewModel.closeSharing()
+            },
+            onAddCollaborator = viewModel::addCollaborator,
+            onRemoveCollaborator = viewModel::removeCollaborator,
+            onAddViewer = viewModel::addViewer,
+            onRemoveViewer = viewModel::removeViewer,
         )
     }
 

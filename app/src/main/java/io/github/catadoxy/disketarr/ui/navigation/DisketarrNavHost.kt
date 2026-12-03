@@ -50,6 +50,7 @@ import io.github.catadoxy.disketarr.ui.screens.SettingsScreen
 import io.github.catadoxy.disketarr.ui.screens.SetupScreen
 import io.github.catadoxy.disketarr.ui.screens.ShowsScreen
 import io.github.catadoxy.disketarr.ui.screens.StatisticsScreen
+import io.github.catadoxy.disketarr.ui.screens.StudioScreen
 
 
 private object Routes {
@@ -64,10 +65,13 @@ private object Routes {
     const val LIST_DETAIL = "lists/{listId}"
     const val DETAILS = "details/{source}/{mediaType}/{mediaId}?library={library}&season={season}"
     const val PERSON = "person/{source}/{personId}"
+    const val STUDIO = "studio/{source}/{studioId}"
 
     fun listDetail(listId: Int): String = "lists/$listId"
 
     fun person(source: String, personId: String): String = "person/$source/$personId"
+
+    fun studio(source: String, studioId: String): String = "studio/$source/$studioId"
 
     /**
      * The details screen needs the Floppy *library* as well as the media type:
@@ -179,6 +183,7 @@ fun DisketarrNavHost(
         Routes.DETAILS,
         Routes.LIST_DETAIL,
         Routes.PERSON,
+        Routes.STUDIO,
     )
     val showAddFab = currentRoute == Routes.SHOWS || currentRoute == Routes.MOVIES
 
@@ -401,6 +406,11 @@ fun DisketarrNavHost(
                             navController.navigate(Routes.person(personSource, personId))
                         }
                     },
+                    onOpenStudio = { studioSource, studioId ->
+                        if (studioSource.isNotBlank() && studioId.isNotBlank()) {
+                            navController.navigate(Routes.studio(studioSource, studioId))
+                        }
+                    },
                 )
             }
 
@@ -412,6 +422,23 @@ fun DisketarrNavHost(
                 ),
             ) {
                 PersonScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDetail = { source, mediaType, mediaId ->
+                        navController.navigate(
+                            Routes.details(source, mediaType, mediaId),
+                        )
+                    },
+                )
+            }
+
+            composable(
+                Routes.STUDIO,
+                arguments = listOf(
+                    navArgument("source") { type = NavType.StringType },
+                    navArgument("studioId") { type = NavType.StringType },
+                ),
+            ) {
+                StudioScreen(
                     onBack = { navController.popBackStack() },
                     onOpenDetail = { source, mediaType, mediaId ->
                         navController.navigate(

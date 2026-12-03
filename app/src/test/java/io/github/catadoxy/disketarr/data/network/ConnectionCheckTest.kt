@@ -170,6 +170,17 @@ class ConnectionCheckTest {
         override suspend fun updateList(listId: String, request: UpdateListRequest): CustomList = unsupported()
         override suspend fun deleteList(listId: String): Response<Unit> = unsupported()
 
+        override suspend fun getListCollaborators(listId: String) = unsupported()
+        override suspend fun updateListCollaborators(
+            listId: String,
+            request: io.github.catadoxy.disketarr.data.model.ListUsernamesRequest,
+        ) = unsupported()
+        override suspend fun getListViewers(listId: String) = unsupported()
+        override suspend fun updateListViewers(
+            listId: String,
+            request: io.github.catadoxy.disketarr.data.model.ListUsernamesRequest,
+        ) = unsupported()
+
         override suspend fun getListItems(
             listId: String,
             limit: Int?,
@@ -177,6 +188,7 @@ class ConnectionCheckTest {
         ): Map<String, Any?> = unsupported()
 
         override suspend fun getMediaDetail(mediaType: String, source: String, mediaId: String, libraryMediaType: String?) = unsupported()
+        override suspend fun getMediaDetailPage(mediaType: String, source: String, mediaId: String) = unsupported()
         override suspend fun getPerson(
             source: String,
             personId: String,
@@ -184,6 +196,7 @@ class ConnectionCheckTest {
             creditsPage: Int?,
             watchedPage: Int?,
         ) = unsupported()
+        override suspend fun getStudio(source: String, studioId: String) = unsupported()
         override suspend fun getSeasonDetail(
             mediaType: String,
             source: String,

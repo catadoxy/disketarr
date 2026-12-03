@@ -421,6 +421,28 @@ class DetailsViewModel @Inject constructor(
                     // with the library Floppy actually has it in.
                     this@DetailsViewModel.library = resolvedLibrary
 
+                    // Production companies with their IDs live in the larger
+                    // detail-page contract. Failure is non-fatal: the rest of
+                    // the screen still works without the Production section.
+                    val linkedStudios = if (
+                        mediaType.lowercase() in setOf("movie", "tv", "anime", "season", "episode")
+                    ) {
+                        runCatching {
+                            service.getMediaDetailPage(
+                                mediaType = apiMediaType(mediaType, source),
+                                source = source,
+                                mediaId = mediaId,
+                            ).secondary?.studiosLinked.orEmpty()
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    val detailed = if (linkedStudios.isEmpty()) {
+                        detail
+                    } else {
+                        detail.copy(studiosLinked = linkedStudios)
+                    }
+
                     // A show's detail payload only carries an aggregate season
                     // count, so the real seasons and episodes come from their own
                     // endpoints. Without them the screen could only guess a
@@ -433,7 +455,7 @@ class DetailsViewModel @Inject constructor(
                         }
 
                     _uiState.value = DetailsUiState.Success(
-                        detail = detail,
+                        detail = detailed,
                         seasons = seasons,
                         selectedSeason = selected,
                         episodes = episodes,
@@ -446,7 +468,7 @@ class DetailsViewModel @Inject constructor(
                     appCache.putDetails(
                         cacheKey,
                         AppCacheRepository.Details(
-                            detail = detail,
+                            detail = detailed,
                             seasons = seasons,
                             selectedSeason = selected,
                             episodes = episodes,

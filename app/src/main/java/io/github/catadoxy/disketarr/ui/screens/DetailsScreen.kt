@@ -88,6 +88,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.CastMember
 import io.github.catadoxy.disketarr.data.model.CrewMember
+import io.github.catadoxy.disketarr.data.model.LinkedStudio
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
@@ -149,6 +150,7 @@ fun DetailsScreen(
     seasonNumber: Int? = null,
     onOpenList: (Int) -> Unit = {},
     onOpenPerson: (source: String, personId: String) -> Unit = { _, _ -> },
+    onOpenStudio: (source: String, studioId: String) -> Unit = { _, _ -> },
 ) {
     val viewModel: DetailsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -300,6 +302,7 @@ fun DetailsScreen(
                                             },
                                             onOpenAppearsOn = { showAppearsOn = true },
                                             onOpenPerson = onOpenPerson,
+                                            onOpenStudio = onOpenStudio,
                                         )
                                     }
 
@@ -474,7 +477,12 @@ private fun BackdropHeader(detail: MediaDetail) {
 /** "Returning Series" then "100studio · 24m". */
 @Composable
 private fun StatusLine(detail: MediaDetail) {
-    val studios = detail.details?.studios.orEmpty().take(2).joinToString(", ")
+    // Linked studios get their own clickable Production section below.
+    val studios = if (detail.studiosLinked.isNullOrEmpty()) {
+        detail.details?.studios.orEmpty().take(2).joinToString(", ")
+    } else {
+        ""
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         detail.details?.status?.takeIf { it.isNotBlank() }?.let {
             Text(
@@ -575,6 +583,7 @@ private fun DetailsTab(
     onOpenLists: () -> Unit,
     onOpenAppearsOn: () -> Unit,
     onOpenPerson: (source: String, personId: String) -> Unit,
+    onOpenStudio: (source: String, studioId: String) -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -659,6 +668,13 @@ private fun DetailsTab(
 
         if (!detail.genres.isNullOrEmpty()) {
             GenreSection(detail.genres)
+        }
+
+        if (!detail.studiosLinked.isNullOrEmpty()) {
+            ProductionSection(
+                studios = detail.studiosLinked,
+                onOpenStudio = onOpenStudio,
+            )
         }
 
         DetailsPanel(detail)
@@ -1108,6 +1124,87 @@ private fun GenreSection(genres: List<String>) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ProductionSection(
+    studios: List<LinkedStudio>,
+    onOpenStudio: (source: String, studioId: String) -> Unit,
+) {
+    val distinct = studios.distinctBy { "${it.source}|${it.studioId}" }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Production",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(distinct) { studio ->
+                StudioCard(
+                    studio = studio,
+                    onClick = {
+                        if (studio.source.isNotBlank() && studio.studioId.isNotBlank()) {
+                            onOpenStudio(studio.source, studio.studioId)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioCard(
+    studio: LinkedStudio,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .width(150.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = studio.name.take(1).uppercase().ifBlank { "?" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!studio.logo.isNullOrBlank()) {
+                    AsyncImage(
+                        model = studio.logo,
+                        contentDescription = studio.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(6.dp),
+                    )
+                }
+            }
+            Text(
+                text = studio.name.ifBlank { "Unknown studio" },
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
