@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -49,9 +52,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.ui.components.AppEmptyState
 import io.github.catadoxy.disketarr.ui.components.AppRetryableError
+import io.github.catadoxy.disketarr.ui.components.LayoutToggle
 import io.github.catadoxy.disketarr.ui.components.MediaRow
+import io.github.catadoxy.disketarr.ui.components.TitleGridCard
+import io.github.catadoxy.disketarr.ui.components.metaLine
 import io.github.catadoxy.disketarr.viewmodel.ListDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +71,8 @@ fun ListDetailScreen(
     val viewModel: ListDetailViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sharing by viewModel.sharing.collectAsStateWithLifecycle()
+    val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val isGrid = layout == TitleLayout.GRID
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showSharing by remember { mutableStateOf(false) }
@@ -101,6 +110,12 @@ fun ListDetailScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+            )
+            LayoutToggle(
+                grid = isGrid,
+                onGridChange = { grid ->
+                    viewModel.setLayout(if (grid) TitleLayout.GRID else TitleLayout.LIST)
+                },
             )
             if (state.list != null) {
                 Box {
@@ -161,36 +176,52 @@ fun ListDetailScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val list = state.list ?: return@PullToRefreshBox
-                LazyColumn(
+                val itemSidePadding = if (isGrid) 0.dp else 16.dp
+                LazyVerticalGrid(
+                    columns = if (isGrid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = if (isGrid) {
+                        PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
+                    } else {
+                        PaddingValues(bottom = 32.dp)
+                    },
+                    verticalArrangement = if (isGrid) {
+                        Arrangement.spacedBy(12.dp)
+                    } else {
+                        Arrangement.Top
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         ListHeader(
                             list = list,
                             actionMessage = state.actionMessage ?: state.error,
                             isActionError = state.error != null && state.actionMessage == null,
+                            horizontalPadding = itemSidePadding,
                         )
                     }
 
                     if (list.isSmart) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(
                                 text = "This is a smart list. Its items follow its rules and " +
                                     "cannot be edited here.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(
+                                    horizontal = itemSidePadding,
+                                    vertical = 8.dp,
+                                ),
                             )
                         }
                     }
 
                     if (state.items.isEmpty()) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                                    .padding(horizontal = itemSidePadding, vertical = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AppEmptyState(
@@ -213,28 +244,40 @@ fun ListDetailScreen(
                         }
                     } else {
                         items(state.items, key = { it.listKey() }) { item ->
-                            MediaRow(
-                                item = item,
-                                onClick = {
-                                    onOpenDetail(item, item.libraryMediaType.orEmpty())
-                                },
-                                onRemove = if (list.isSmart) {
-                                    null
-                                } else {
-                                    { removeTarget = item }
-                                },
-                            )
+                            val openItem = {
+                                onOpenDetail(item, item.libraryMediaType.orEmpty())
+                            }
+                            val removeItem: (() -> Unit)? = if (list.isSmart) {
+                                null
+                            } else {
+                                { removeTarget = item }
+                            }
+                            if (isGrid) {
+                                TitleGridCard(
+                                    image = item.image,
+                                    title = item.title ?: "Untitled",
+                                    subtitle = metaLine(item),
+                                    onClick = openItem,
+                                    onRemove = removeItem,
+                                )
+                            } else {
+                                MediaRow(
+                                    item = item,
+                                    onClick = openItem,
+                                    onRemove = removeItem,
+                                )
+                            }
                         }
                     }
 
                     if (state.items.size < state.total) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Button(
                                 onClick = viewModel::loadMore,
                                 enabled = !state.loadingMore,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = itemSidePadding, vertical = 12.dp),
                             ) {
                                 Text(if (state.loadingMore) "Loading..." else "Load more")
                             }
@@ -327,11 +370,12 @@ private fun ListHeader(
     list: CustomList,
     actionMessage: String?,
     isActionError: Boolean,
+    horizontalPadding: Dp = 16.dp,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {

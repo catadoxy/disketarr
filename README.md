@@ -17,7 +17,7 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Per-title watch history with editable entries
   - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
-  - Cast and full crew lists, with tappable person profiles: Watched Content first, then Filmography
+  - Cast and full crew lists, with tappable person profiles: Watched Content first, then Filmography, with list or grid layout
   - Tappable production companies with studio profiles and credited titles
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, sort them like the web UI, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
 - "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen
@@ -57,8 +57,8 @@ headers and from the bottom bar when you add the **Lists** item there.
 - Open a title: an **Appears on (n)** button opens every list containing it as
   the same cards used on the Lists screen. **Manage lists** adds or removes the
   title, or creates a new list and adds the title in one step.
-- List detail shows every title with pagination, pull-to-refresh, removal and a
-  link back to the media detail screen.
+- List detail shows every title with pagination, pull-to-refresh, removal, a
+  list/grid toggle and a link back to the media detail screen.
 - Smart lists are read-only in the app: Floppy fills them from their rules, so
   item changes and edit/delete actions are disabled. Manage their rules in
   Floppy.
@@ -75,6 +75,14 @@ the arrows to change where each item appears. Settings is always shown and
 pinned last. The Anime tab still follows Floppy's anime library mode, so a
 ticked Anime entry stays hidden when Floppy files anime in the TV library. The
 chosen order and visibility are saved locally and used on the next launch.
+
+## Title layout
+
+Person profiles and list detail pages have a grid/list switch in their header.
+The choice is saved separately for person profiles and list pages, so a crowded
+filmography can use a poster grid while a list with removal actions stays in
+rows. Grid cards keep the poster, title and metadata; on editable lists the
+delete action moves to an overlay on the poster.
 
 ## Watch history
 

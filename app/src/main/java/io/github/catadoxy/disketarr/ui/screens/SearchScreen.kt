@@ -22,11 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -67,6 +65,7 @@ import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.Pagination
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.ui.components.LayoutToggle
 import io.github.catadoxy.disketarr.ui.components.SwipeableTabPager
 import io.github.catadoxy.disketarr.ui.components.UnderlineTabRow
 import io.github.catadoxy.disketarr.viewmodel.SearchUiState
@@ -195,23 +194,11 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            Row(
+            LayoutToggle(
+                grid = gridLayout,
+                onGridChange = { gridLayout = it },
                 modifier = Modifier.padding(start = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                LayoutToggleButton(
-                    selected = gridLayout,
-                    icon = Icons.Default.GridView,
-                    contentDescription = "Grid layout",
-                    onClick = { gridLayout = true },
-                )
-                LayoutToggleButton(
-                    selected = !gridLayout,
-                    icon = Icons.AutoMirrored.Filled.List,
-                    contentDescription = "List layout",
-                    onClick = { gridLayout = false },
-                )
-            }
+            )
         }
 
         SwipeableTabPager(
@@ -437,27 +424,6 @@ private fun EmptySearchState(message: String) {
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LayoutToggleButton(
-    selected: Boolean,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

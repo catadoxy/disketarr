@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,8 +49,11 @@ import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.PersonCount
 import io.github.catadoxy.disketarr.data.model.PersonCredit
 import io.github.catadoxy.disketarr.data.model.PersonHero
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.ui.components.AppEmptyState
 import io.github.catadoxy.disketarr.ui.components.AppRetryableError
+import io.github.catadoxy.disketarr.ui.components.LayoutToggle
+import io.github.catadoxy.disketarr.ui.components.TitleGridCard
 import io.github.catadoxy.disketarr.viewmodel.PersonSection
 import io.github.catadoxy.disketarr.viewmodel.PersonUiState
 import io.github.catadoxy.disketarr.viewmodel.PersonViewModel
@@ -64,6 +69,7 @@ fun PersonScreen(
 ) {
     val viewModel: PersonViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val layout by viewModel.layout.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -88,6 +94,12 @@ fun PersonScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            LayoutToggle(
+                grid = layout == TitleLayout.GRID,
+                onGridChange = { grid ->
+                    viewModel.setLayout(if (grid) TitleLayout.GRID else TitleLayout.LIST)
+                },
+            )
         }
 
         when {
@@ -106,6 +118,7 @@ fun PersonScreen(
 
             state.profile != null -> PersonContent(
                 state = state,
+                layout = layout,
                 onLoadMore = viewModel::loadMore,
                 onOpenDetail = onOpenDetail,
             )
@@ -118,6 +131,7 @@ fun PersonScreen(
 @Composable
 private fun PersonContent(
     state: PersonUiState,
+    layout: TitleLayout,
     onLoadMore: (PersonSection) -> Unit,
     onOpenDetail: (source: String, mediaType: String, mediaId: String) -> Unit,
 ) {
@@ -136,12 +150,15 @@ private fun PersonContent(
         }
     }
 
-    LazyColumn(
+    val isGrid = layout == TitleLayout.GRID
+    LazyVerticalGrid(
+        columns = if (isGrid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             PersonHeroCard(
                 person = profile.person,
                 counts = profile.counts,
@@ -149,7 +166,7 @@ private fun PersonContent(
         }
 
         if (profile.showBiography && biography.isNotBlank()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionTitle("Biography")
                     Text(
@@ -168,7 +185,7 @@ private fun PersonContent(
             }
         }
 
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SectionHeading(
                 title = watchedHeading,
                 countLabel = profile.watchedTotal.takeIf { it > 0 }?.let {
@@ -178,19 +195,20 @@ private fun PersonContent(
         }
 
         if (profile.watched.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 AppEmptyState(watchedEmpty)
             }
         } else {
-            items(profile.watched) { credit ->
-                CreditCard(
+            items(profile.watched, key = { "watched|${it.key}" }) { credit ->
+                PersonCreditCard(
                     credit = credit,
+                    isGrid = isGrid,
                     onClick = { openCredit(credit) },
                 )
             }
 
             if (profile.watchedNextPage != null) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     LoadMoreBlock(
                         loading = state.loadingMore == PersonSection.WATCHED,
                         enabled = state.loadingMore == null,
@@ -204,7 +222,7 @@ private fun PersonContent(
             }
         }
 
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SectionHeading(
                 title = "Filmography",
                 countLabel = profile.filmographyTotal.takeIf { it > 0 }?.let {
@@ -214,19 +232,20 @@ private fun PersonContent(
         }
 
         if (profile.filmography.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 AppEmptyState("No credits found.")
             }
         } else {
-            items(profile.filmography) { credit ->
-                CreditCard(
+            items(profile.filmography, key = { "filmography|${it.key}" }) { credit ->
+                PersonCreditCard(
                     credit = credit,
+                    isGrid = isGrid,
                     onClick = { openCredit(credit) },
                 )
             }
 
             if (profile.filmographyNextPage != null) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     LoadMoreBlock(
                         loading = state.loadingMore == PersonSection.FILMOGRAPHY,
                         enabled = state.loadingMore == null,
@@ -239,6 +258,28 @@ private fun PersonContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PersonCreditCard(
+    credit: PersonCredit,
+    isGrid: Boolean,
+    onClick: () -> Unit,
+) {
+    if (isGrid) {
+        TitleGridCard(
+            image = credit.imageUrl,
+            title = credit.title.ifBlank { "Untitled" },
+            subtitle = creditMeta(credit),
+            watchedLabel = creditWatchedLabel(credit),
+            onClick = onClick,
+        )
+    } else {
+        CreditCard(
+            credit = credit,
+            onClick = onClick,
+        )
     }
 }
 
@@ -436,11 +477,7 @@ internal fun CreditCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = listOfNotNull(
-                    credit.yearLabel,
-                    credit.mediaTypeLabel.takeIf { it.isNotBlank() },
-                    credit.role.takeIf { it.isNotBlank() },
-                ).joinToString(" \u00b7 ")
+                val meta = creditMeta(credit)
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
@@ -450,11 +487,8 @@ internal fun CreditCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (credit.watched) {
-                    val watchedLabel = credit.watchedRuntimeLabel
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { "Watched \u00b7 $it" }
-                        ?: "Watched"
+                val watchedLabel = creditWatchedLabel(credit)
+                if (watchedLabel != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -485,6 +519,19 @@ private fun SectionTitle(text: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onBackground,
     )
+}
+
+private fun creditMeta(credit: PersonCredit): String =
+    listOfNotNull(
+        credit.yearLabel,
+        credit.mediaTypeLabel.takeIf { it.isNotBlank() },
+        credit.role.takeIf { it.isNotBlank() },
+    ).joinToString(" \u00b7 ")
+
+private fun creditWatchedLabel(credit: PersonCredit): String? {
+    if (!credit.watched) return null
+    val runtime = credit.watchedRuntimeLabel?.takeIf { it.isNotBlank() }
+    return if (runtime != null) "Watched \u00b7 $runtime" else "Watched"
 }
 
 private fun personLifeLabel(person: PersonHero?): String? {

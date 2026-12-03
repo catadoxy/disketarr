@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.ListUsernamesRequest
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.model.UpdateListRequest
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import java.io.IOException
@@ -59,6 +61,7 @@ data class ListSharingState(
 @HiltViewModel
 class ListDetailViewModel @Inject constructor(
     private val repository: DisketarrRepository,
+    private val settingsStore: SettingsStore,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -66,6 +69,14 @@ class ListDetailViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ListDetailUiState())
     val uiState: StateFlow<ListDetailUiState> = _uiState.asStateFlow()
+
+    private val _layout = MutableStateFlow(settingsStore.listTitleLayout)
+    val layout: StateFlow<TitleLayout> = _layout.asStateFlow()
+
+    fun setLayout(layout: TitleLayout) {
+        _layout.value = layout
+        settingsStore.listTitleLayout = layout
+    }
 
     private val _sharing = MutableStateFlow(ListSharingState())
     val sharing: StateFlow<ListSharingState> = _sharing.asStateFlow()

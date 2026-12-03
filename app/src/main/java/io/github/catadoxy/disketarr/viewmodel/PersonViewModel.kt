@@ -4,7 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.PersonProfile
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import java.io.IOException
 import javax.inject.Inject
@@ -35,6 +37,7 @@ data class PersonUiState(
 @HiltViewModel
 class PersonViewModel @Inject constructor(
     private val repository: DisketarrRepository,
+    private val settingsStore: SettingsStore,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -43,6 +46,14 @@ class PersonViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(PersonUiState())
     val uiState: StateFlow<PersonUiState> = _uiState.asStateFlow()
+
+    private val _layout = MutableStateFlow(settingsStore.personTitleLayout)
+    val layout: StateFlow<TitleLayout> = _layout.asStateFlow()
+
+    fun setLayout(layout: TitleLayout) {
+        _layout.value = layout
+        settingsStore.personTitleLayout = layout
+    }
 
     init {
         load()

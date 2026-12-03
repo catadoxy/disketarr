@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.catadoxy.disketarr.data.model.ListSort
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.network.BaseUrlNormalizer
 import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
 import org.json.JSONArray
@@ -179,6 +180,20 @@ class SettingsStore(context: Context) {
         val effective = AnimeLibraryMode.effectiveCategories(selected, animeLibraryMode)
         _categories.value = Categories(selected = selected, available = available, effective = effective)
     }
+
+    /** How title collections are laid out on person profiles. */
+    var personTitleLayout: TitleLayout
+        get() = TitleLayout.fromStorage(prefs.getString(KEY_PERSON_TITLE_LAYOUT, null))
+        set(value) {
+            prefs.edit().putString(KEY_PERSON_TITLE_LAYOUT, value.name).apply()
+        }
+
+    /** How titles are laid out on list detail pages. */
+    var listTitleLayout: TitleLayout
+        get() = TitleLayout.fromStorage(prefs.getString(KEY_LIST_TITLE_LAYOUT, null))
+        set(value) {
+            prefs.edit().putString(KEY_LIST_TITLE_LAYOUT, value.name).apply()
+        }
 
     /** The order the Lists screen asks Floppy for. */
     var listSort: ListSort
@@ -379,6 +394,8 @@ class SettingsStore(context: Context) {
         private const val KEY_ANIME_LIBRARY_MODE = "anime_library_mode"
         private const val KEY_SERIES_REMINDERS = "series_reminders"
         private const val KEY_LIST_SORT = "list_sort"
+        private const val KEY_PERSON_TITLE_LAYOUT = "person_title_layout"
+        private const val KEY_LIST_TITLE_LAYOUT = "list_title_layout"
         private const val KEY_SAVED_SERVERS = "saved_servers"
     }
 }
