@@ -9,9 +9,11 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 - Search across movies, TV, anime, manga, comics, games, books, music, podcasts, board games
 - List and grid result layouts with pagination
 - Media details:
+  - One title block with a compact title bar that appears on scroll
   - Track / untrack
   - Mark watched / unmark
-  - Rating (0.0–10.0 slider)
+  - One ratings section with the source score, IMDb score and your own 0.0–10.0 rating
+  - Compact facts: status, runtime, seasons/episodes and director
   - Season & episode progress for shows
   - Per-series reminder bell
   - Per-title watch history with editable entries
@@ -96,6 +98,16 @@ season or episode in Floppy rather than from this tab.
 
 The Movies **History** tab is backed by Floppy's tracked library, so its status
 filter can show All, In progress, Paused, Completed or Dropped titles.
+
+## Details layout
+
+The Overview tab starts with the backdrop and a single title block. Status,
+runtime, seasons/episodes and the director sit below it. The source score and
+IMDb score share one **Ratings** card with your own rating, so the same number
+is never shown twice under different names. The title bar stays out of the way
+until the title block scrolls past, then shows a compact title; the back button
+is always available. A trailer button is not shown because Floppy's detail
+payload does not include trailer data.
 
 ## Screenshots
 

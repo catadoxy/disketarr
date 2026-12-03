@@ -421,6 +421,7 @@ fun DisketarrNavHost(
                     mediaId = mediaId,
                     library = library,
                     seasonNumber = seasonNumber,
+                    onBack = { navController.popBackStack() },
                     onOpenList = { listId ->
                         navController.navigate(Routes.listDetail(listId))
                     },
