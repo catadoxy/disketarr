@@ -32,6 +32,7 @@ internal suspend fun trackedMediaOfLibrary(
     offset: Int = 0,
     rating: String? = null,
     ratingMin: Double? = null,
+    ratingMax: Double? = null,
     genre: String? = null,
     year: String? = null,
     progress: String? = null,
@@ -45,6 +46,7 @@ internal suspend fun trackedMediaOfLibrary(
         statuses = statuses,
         rating = rating,
         ratingMin = ratingMin,
+        ratingMax = ratingMax,
         genre = genre,
         year = year,
         // Documented as meaningful for TV/anime only; sending it for

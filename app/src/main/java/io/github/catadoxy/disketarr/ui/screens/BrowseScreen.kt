@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,7 +35,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +68,8 @@ import io.github.catadoxy.disketarr.viewmodel.BrowseTab
 import io.github.catadoxy.disketarr.viewmodel.BrowseUiState
 import io.github.catadoxy.disketarr.viewmodel.BrowseViewModel
 import io.github.catadoxy.disketarr.viewmodel.FILTERABLE_TABS
+import io.github.catadoxy.disketarr.viewmodel.MOVIE_HISTORY_DEFAULT_STATUS
+import io.github.catadoxy.disketarr.viewmodel.MOVIE_HISTORY_STATUS_OPTIONS
 
 /** Sort options Disketarr's media list accepts. */
 private val SORT_OPTIONS = listOf(
@@ -108,6 +115,12 @@ fun BrowseScreen(
                     filter = filter,
                     showProgress = viewModel.mediaType == "tv" || viewModel.mediaType == "anime",
                     onApply = viewModel::applyFilter,
+                )
+            }
+            if (uiState.tab == BrowseTab.HISTORY && viewModel.mediaType == "movie") {
+                HistoryStatusMenu(
+                    selected = uiState.historyStatus,
+                    onSelect = viewModel::selectHistoryStatus,
                 )
             }
         }
@@ -169,7 +182,7 @@ private fun BrowsePage(
         tab == BrowseTab.DISCOVER -> DiscoverRails(state.rails, onOpenDetail, mediaType)
 
         state.items.isEmpty() ->
-            RefreshableEmpty(emptyMessage(tab))
+            RefreshableEmpty(emptyMessage(tab, mediaType, state.historyStatus))
 
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -220,9 +233,21 @@ private fun RefreshableError(message: String, onRetry: () -> Unit) {
     }
 }
 
-private fun emptyMessage(tab: BrowseTab): String = when (tab) {
+private fun emptyMessage(
+    tab: BrowseTab,
+    mediaType: String,
+    historyStatus: String?,
+): String = when (tab) {
     BrowseTab.IN_PROGRESS -> "Nothing in progress right now."
-    BrowseTab.HISTORY -> "No history yet."
+    BrowseTab.HISTORY -> if (mediaType == "movie") {
+        if (historyStatus == MOVIE_HISTORY_DEFAULT_STATUS) {
+            "Nothing completed yet."
+        } else {
+            "No movies with that status."
+        }
+    } else {
+        "No history yet."
+    }
     BrowseTab.UPCOMING -> "Nothing upcoming."
     BrowseTab.WATCHED -> "Nothing watched yet."
     BrowseTab.PLANNED -> "Nothing planned yet."
@@ -303,6 +328,42 @@ private fun PosterCard(item: SearchResult, onClick: () -> Unit) {
     }
 }
 
+/** Status filter for the movie History tab, which is a tracked-library list. */
+@Composable
+private fun HistoryStatusMenu(
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                imageVector = Icons.Default.FilterList,
+                contentDescription = "History status",
+                tint = if (selected != MOVIE_HISTORY_DEFAULT_STATUS) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.width(260.dp),
+        ) {
+            MenuLabel("History status")
+            MOVIE_HISTORY_STATUS_OPTIONS.forEach { (value, label) ->
+                MenuOption(label, selected == value) {
+                    open = false
+                    onSelect(value)
+                }
+            }
+        }
+    }
+}
+
 /** The two panes of the filter dropdown. */
 private enum class FilterPane { GENERAL, SORT }
 
@@ -315,6 +376,7 @@ private fun FilterMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     var pane by remember { mutableStateOf(FilterPane.GENERAL) }
+    var showRatingDialog by remember { mutableStateOf(false) }
 
     Box {
         IconButton(onClick = { open = true }) {
@@ -346,17 +408,33 @@ private fun FilterMenu(
                 // No status filter: each tab pins its own status, and offering a
                 // different one here would contradict the list you are looking at.
                 MenuLabel("My rating")
-                MenuOption("Any", filter.rating == null && filter.ratingMin == null) {
-                    onApply(filter.copy(rating = null, ratingMin = null))
+                MenuOption(
+                    "Any",
+                    filter.rating == null && filter.ratingMin == null && filter.ratingMax == null,
+                ) {
+                    onApply(filter.copy(rating = null, ratingMin = null, ratingMax = null))
                 }
                 MenuOption("Not rated", filter.rating == "not_rated") {
-                    onApply(filter.copy(rating = "not_rated", ratingMin = null))
+                    onApply(filter.copy(rating = "not_rated", ratingMin = null, ratingMax = null))
                 }
-                MenuOption("8 or higher", filter.ratingMin == 8.0) {
-                    onApply(filter.copy(rating = null, ratingMin = 8.0))
+                MenuOption(
+                    "8 or higher",
+                    filter.rating == null && filter.ratingMin == 8.0 && filter.ratingMax == null,
+                ) {
+                    onApply(filter.copy(rating = null, ratingMin = 8.0, ratingMax = null))
                 }
-                MenuOption("5 or higher", filter.ratingMin == 5.0) {
-                    onApply(filter.copy(rating = null, ratingMin = 5.0))
+                MenuOption(
+                    "5 or higher",
+                    filter.rating == null && filter.ratingMin == 5.0 && filter.ratingMax == null,
+                ) {
+                    onApply(filter.copy(rating = null, ratingMin = 5.0, ratingMax = null))
+                }
+                MenuOption(
+                    text = customRatingLabel(filter),
+                    selected = hasCustomRating(filter),
+                ) {
+                    open = false
+                    showRatingDialog = true
                 }
 
                 if (showProgress) {
@@ -417,6 +495,137 @@ private fun FilterMenu(
             }
         }
     }
+
+    if (showRatingDialog) {
+        RatingRangeDialog(
+            initialMin = filter.ratingMin,
+            initialMax = filter.ratingMax,
+            onDismiss = { showRatingDialog = false },
+            onClear = {
+                showRatingDialog = false
+                onApply(filter.copy(rating = null, ratingMin = null, ratingMax = null))
+            },
+            onApply = { min, max ->
+                showRatingDialog = false
+                onApply(filter.copy(rating = null, ratingMin = min, ratingMax = max))
+            },
+        )
+    }
+}
+
+private fun hasCustomRating(filter: BrowseFilter): Boolean =
+    filter.rating == null &&
+        (
+            filter.ratingMax != null ||
+                (filter.ratingMin != null && filter.ratingMin != 8.0 && filter.ratingMin != 5.0)
+            )
+
+private fun customRatingLabel(filter: BrowseFilter): String {
+    if (!hasCustomRating(filter)) return "Custom rating\u2026"
+
+    val min = filter.ratingMin
+    val max = filter.ratingMax
+    return when {
+        min != null && max != null && min == max ->
+            "Exactly ${formatRatingValue(min)}"
+        min != null && max != null ->
+            "${formatRatingValue(min)}\u2013${formatRatingValue(max)}"
+        min != null -> "${formatRatingValue(min)} or higher"
+        max != null -> "${formatRatingValue(max)} or lower"
+        else -> "Custom rating\u2026"
+    }
+}
+
+private fun formatRatingValue(value: Double): String =
+    if (value % 1.0 == 0.0) {
+        value.toInt().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.1f", value)
+    }
+
+@Composable
+private fun RatingRangeDialog(
+    initialMin: Double?,
+    initialMax: Double?,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+    onApply: (Double?, Double?) -> Unit,
+) {
+    var minText by remember(initialMin) {
+        mutableStateOf(initialMin?.let { formatRatingValue(it) }.orEmpty())
+    }
+    var maxText by remember(initialMax) {
+        mutableStateOf(initialMax?.let { formatRatingValue(it) }.orEmpty())
+    }
+
+    val min = minText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val max = maxText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val minInvalid = minText.isNotBlank() && (min == null || min !in 0.0..10.0)
+    val maxInvalid = maxText.isNotBlank() && (max == null || max !in 0.0..10.0)
+    val rangeInvalid = min != null && max != null && min > max
+    val valid = !minInvalid && !maxInvalid && !rangeInvalid
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom rating") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Matches your own scores. Leave a field empty for no bound; " +
+                        "use the same value in both for an exact rating.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = minText,
+                    onValueChange = { minText = it },
+                    label = { Text("Minimum") },
+                    placeholder = { Text("0") },
+                    singleLine = true,
+                    isError = minInvalid || rangeInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = maxText,
+                    onValueChange = { maxText = it },
+                    label = { Text("Maximum") },
+                    placeholder = { Text("10") },
+                    singleLine = true,
+                    isError = maxInvalid || rangeInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (minInvalid || maxInvalid) {
+                    Text(
+                        text = "Enter a rating from 0 to 10.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (rangeInvalid) {
+                    Text(
+                        text = "The minimum cannot be above the maximum.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onApply(min, max) },
+                enabled = valid,
+            ) {
+                Text("Apply")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onClear) { Text("Clear") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 /** One pane switch inside the filter dropdown. */

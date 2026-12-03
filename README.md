@@ -17,10 +17,13 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Per-title watch history with editable entries
   - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
-- Lists: browse your lists, open a list's titles, create, rename and delete manual lists, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
-- "Appears on" section on a title: see every list it belongs to and open one directly
+  - Cast and full crew lists, with tappable person profiles: Watched Content first, then Filmography
+- Lists: browse your lists, open a list's titles, create, rename and delete manual lists, sort them like the web UI, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
+- "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen
 - Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
+- Movie History can be filtered by All, In progress, Paused, Completed or Dropped
+- My-rating filters include presets plus an exact rating or custom range
 - History loads 30 items initially for faster first paint
 - Saved server profiles for quick switching
 - Offline cache (Room) for previously viewed pages
@@ -41,11 +44,15 @@ headers and from the bottom bar when you add the **Lists** item there.
 
 - Browse every list with its cover, item count, visibility, completion, tags and
   a **Smart** badge where Floppy marks a list as rule-driven.
+- Sort by Last item added, Last watched, Name, Items count or Newest first. The
+  choice is remembered across launches, and Newest first is the default.
 - Search lists and load more than the first page without leaving the screen.
 - Create manual lists with a name, description, tags and private/unlisted/public
   visibility. Public lists can allow recommendations. Rename or delete a list
   from its detail screen.
-- Open a title: an **Appears on** section shows every list containing it. Tap a list to open it; **Manage lists** adds or removes the title, or creates a new list and adds the title in one step.
+- Open a title: an **Appears on (n)** button opens every list containing it as
+  the same cards used on the Lists screen. **Manage lists** adds or removes the
+  title, or creates a new list and adds the title in one step.
 - List detail shows every title with pagination, pull-to-refresh, removal and a
   link back to the media detail screen.
 - Smart lists are read-only in the app: Floppy fills them from their rules, so
@@ -73,6 +80,9 @@ edit button on an entry to change those fields.
 For movies, **Log another watch** appends a new history entry. Floppy keeps only
 one show-level history entry for a TV series, so repeat TV watches are logged per
 season or episode in Floppy rather than from this tab.
+
+The Movies **History** tab is backed by Floppy's tracked library, so its status
+filter can show All, In progress, Paused, Completed or Dropped titles.
 
 ## Screenshots
 
@@ -108,7 +118,7 @@ under **Floppy → Settings → Integrations → App tokens**, and tick exactly 
 
 | Scope | What the app uses it for |
 | --- | --- |
-| `catalog:read` | Search and the Discover rows |
+| `catalog:read` | Search, the Discover rows, and person filmographies |
 | `lists:read` | Your Floppy lists and the titles in them |
 | `lists:write` | Creating, editing and deleting lists, and adding or removing titles |
 | `statistics:read` | The Statistics tab |

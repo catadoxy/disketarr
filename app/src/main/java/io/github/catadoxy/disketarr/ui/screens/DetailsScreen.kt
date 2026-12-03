@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,10 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -57,6 +58,7 @@ import io.github.catadoxy.disketarr.ui.components.mediaTypeLabel
 import io.github.catadoxy.disketarr.viewmodel.isShowMediaType
 import io.github.catadoxy.disketarr.viewmodel.nextEpisode
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,6 +87,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.CastMember
+import io.github.catadoxy.disketarr.data.model.CrewMember
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
@@ -145,6 +148,7 @@ fun DetailsScreen(
      */
     seasonNumber: Int? = null,
     onOpenList: (Int) -> Unit = {},
+    onOpenPerson: (source: String, personId: String) -> Unit = { _, _ -> },
 ) {
     val viewModel: DetailsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -183,6 +187,9 @@ fun DetailsScreen(
         is DetailsUiState.Success -> {
             val detail = state.detail
             var showLists by remember(detail.id, detail.mediaId, seasonNumber) { mutableStateOf(false) }
+            var showAppearsOn by remember(detail.id, detail.mediaId, seasonNumber) {
+                mutableStateOf(false)
+            }
             LaunchedEffect(detail.id, detail.mediaId, seasonNumber) {
                 viewModel.loadAppearsOn(detail, seasonNumber)
             }
@@ -291,14 +298,8 @@ fun DetailsScreen(
                                                 viewModel.openLists(detail, seasonNumber)
                                                 showLists = true
                                             },
-                                            onOpenList = onOpenList,
-                                            onRetryAppearsOn = {
-                                                viewModel.loadAppearsOn(
-                                                    detail,
-                                                    seasonNumber,
-                                                    force = true,
-                                                )
-                                            },
+                                            onOpenAppearsOn = { showAppearsOn = true },
+                                            onOpenPerson = onOpenPerson,
                                         )
                                     }
 
@@ -368,6 +369,20 @@ fun DetailsScreen(
                         )
                     },
                     onRetry = viewModel::loadLists,
+                )
+            }
+
+            if (showAppearsOn) {
+                AppearsOnSheet(
+                    state = appearsOn,
+                    onDismiss = { showAppearsOn = false },
+                    onOpenList = { listId ->
+                        showAppearsOn = false
+                        onOpenList(listId)
+                    },
+                    onRetry = {
+                        viewModel.loadAppearsOn(detail, seasonNumber, force = true)
+                    },
                 )
             }
     }
@@ -558,8 +573,8 @@ private fun DetailsTab(
     actionMessage: String?,
     appearsOn: AppearsOnState,
     onOpenLists: () -> Unit,
-    onOpenList: (Int) -> Unit,
-    onRetryAppearsOn: () -> Unit,
+    onOpenAppearsOn: () -> Unit,
+    onOpenPerson: (source: String, personId: String) -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -603,21 +618,42 @@ private fun DetailsTab(
             actionMessage = actionMessage,
         )
 
-        OutlinedButton(
-            onClick = onOpenLists,
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text("Manage lists")
-        }
+            OutlinedButton(
+                onClick = onOpenLists,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
+                Spacer(Modifier.width(4.dp))
+                Text("Manage lists", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
 
-        AppearsOnSection(
-            state = appearsOn,
-            onOpenList = onOpenList,
-            onRetry = onRetryAppearsOn,
-        )
+            // The section was pushing the synopsis and cast down the page, so
+            // it is now a button opening the same cards the Lists screen uses.
+            if (appearsOn.lists.isNotEmpty() || appearsOn.error != null) {
+                OutlinedButton(
+                    onClick = onOpenAppearsOn,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (appearsOn.lists.isEmpty()) {
+                            "Appears on"
+                        } else {
+                            "Appears on (${appearsOn.lists.size})"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
 
         SynopsisBlock(detail.synopsis)
 
@@ -628,92 +664,107 @@ private fun DetailsTab(
         DetailsPanel(detail)
 
         if (!detail.cast.isNullOrEmpty()) {
-            CastSection(detail.cast)
+            CastSection(detail.cast) { personId ->
+                onOpenPerson(detail.source.orEmpty(), personId)
+            }
+        }
+
+        val crew = (detail.crew.orEmpty() + detail.details?.crew.orEmpty())
+            .filter { !it.name.isNullOrBlank() }
+            .distinctBy { Triple(it.personId, it.department, it.job) }
+        if (crew.isNotEmpty()) {
+            CrewSection(crew) { personId ->
+                onOpenPerson(detail.source.orEmpty(), personId)
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppearsOnSection(
+private fun AppearsOnSheet(
     state: AppearsOnState,
+    onDismiss: () -> Unit,
     onOpenList: (Int) -> Unit,
     onRetry: () -> Unit,
 ) {
-    if (!state.loading && state.lists.isEmpty() && state.error == null) return
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Appears on",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-
-        if (state.loading && state.lists.isEmpty()) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                )
                 Text(
-                    text = "Loading lists\u2026",
+                    text = "Appears on",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.lists.isNotEmpty()) {
+                    Text(
+                        text = state.lists.size.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (state.loading && state.lists.isEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 24.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = "Loading lists\u2026",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            state.error?.let { message ->
+                Text(
+                    text = message,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
+
+            if (!state.loading && state.error == null && state.lists.isEmpty()) {
+                Text(
+                    text = "This title is not on any lists yet.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
                 )
             }
-        }
 
-        state.error?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            TextButton(onClick = onRetry) { Text("Retry") }
-        }
-
-        state.lists.forEach { list ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenList(list.id) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (state.lists.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = list.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = listSummary(list),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    items(state.lists, key = { it.id }) { list ->
+                        ListCard(
+                            list = list,
+                            onClick = { onOpenList(list.id) },
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -1289,7 +1340,10 @@ private fun formatIsoDate(raw: String?): String? {
 }
 
 @Composable
-private fun CastSection(cast: List<CastMember>) {
+private fun CastSection(
+    cast: List<CastMember>,
+    onOpenPerson: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "Cast",
@@ -1299,16 +1353,94 @@ private fun CastSection(cast: List<CastMember>) {
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cast.take(12)) { member ->
-                CastCard(member)
+                CastCard(
+                    member = member,
+                    onClick = personClick(member.personId, onOpenPerson),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CastCard(member: CastMember) {
+private fun CastCard(
+    member: CastMember,
+    onClick: (() -> Unit)? = null,
+) {
+    PersonCard(
+        name = member.name,
+        image = member.image,
+        subtitle = member.character,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun CrewSection(
+    crew: List<CrewMember>,
+    onOpenPerson: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Crew",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(crew) { member ->
+                CrewCard(
+                    member = member,
+                    onClick = personClick(member.personId, onOpenPerson),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrewCard(
+    member: CrewMember,
+    onClick: (() -> Unit)? = null,
+) {
+    PersonCard(
+        name = member.name,
+        image = member.image,
+        subtitle = listOfNotNull(
+            member.job?.takeIf { it.isNotBlank() },
+            member.department?.takeIf { it.isNotBlank() },
+        ).distinct().joinToString(" \u00b7 "),
+        onClick = onClick,
+    )
+}
+
+private fun personClick(
+    personId: String?,
+    onOpenPerson: (String) -> Unit,
+): (() -> Unit)? = personId
+    ?.takeIf { it.isNotBlank() }
+    ?.let { id -> { onOpenPerson(id) } }
+
+/** The shared circle-portrait card used by both Cast and Crew. */
+@Composable
+private fun PersonCard(
+    name: String?,
+    image: String?,
+    subtitle: String?,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
-        modifier = Modifier.width(96.dp),
+        modifier = Modifier
+            .width(96.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1320,14 +1452,14 @@ private fun CastCard(member: CastMember) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                member.name?.take(1)?.uppercase() ?: "?",
+                name?.take(1)?.uppercase() ?: "?",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!member.image.isNullOrBlank()) {
+            if (!image.isNullOrBlank()) {
                 AsyncImage(
-                    model = member.image,
-                    contentDescription = member.name,
+                    model = image,
+                    contentDescription = name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(84.dp)
@@ -1336,7 +1468,7 @@ private fun CastCard(member: CastMember) {
             }
         }
         Text(
-            member.name ?: "Unknown",
+            name ?: "Unknown",
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
@@ -1344,9 +1476,9 @@ private fun CastCard(member: CastMember) {
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
-        if (!member.character.isNullOrBlank()) {
+        if (!subtitle.isNullOrBlank()) {
             Text(
-                member.character,
+                subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,

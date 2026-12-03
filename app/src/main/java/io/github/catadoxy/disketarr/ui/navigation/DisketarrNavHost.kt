@@ -44,6 +44,7 @@ import io.github.catadoxy.disketarr.ui.screens.DetailsScreen
 import io.github.catadoxy.disketarr.ui.screens.ListDetailScreen
 import io.github.catadoxy.disketarr.ui.screens.ListsScreen
 import io.github.catadoxy.disketarr.ui.screens.MoviesScreen
+import io.github.catadoxy.disketarr.ui.screens.PersonScreen
 import io.github.catadoxy.disketarr.ui.screens.SearchScreen
 import io.github.catadoxy.disketarr.ui.screens.SettingsScreen
 import io.github.catadoxy.disketarr.ui.screens.SetupScreen
@@ -62,8 +63,11 @@ private object Routes {
     const val LISTS = "lists"
     const val LIST_DETAIL = "lists/{listId}"
     const val DETAILS = "details/{source}/{mediaType}/{mediaId}?library={library}&season={season}"
+    const val PERSON = "person/{source}/{personId}"
 
     fun listDetail(listId: Int): String = "lists/$listId"
+
+    fun person(source: String, personId: String): String = "person/$source/$personId"
 
     /**
      * The details screen needs the Floppy *library* as well as the media type:
@@ -170,7 +174,12 @@ fun DisketarrNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute !in listOf(Routes.SETUP, Routes.DETAILS, Routes.LIST_DETAIL)
+    val showBottomBar = currentRoute !in listOf(
+        Routes.SETUP,
+        Routes.DETAILS,
+        Routes.LIST_DETAIL,
+        Routes.PERSON,
+    )
     val showAddFab = currentRoute == Routes.SHOWS || currentRoute == Routes.MOVIES
 
     Scaffold(
@@ -386,6 +395,28 @@ fun DisketarrNavHost(
                     seasonNumber = seasonNumber,
                     onOpenList = { listId ->
                         navController.navigate(Routes.listDetail(listId))
+                    },
+                    onOpenPerson = { personSource, personId ->
+                        if (personSource.isNotBlank() && personId.isNotBlank()) {
+                            navController.navigate(Routes.person(personSource, personId))
+                        }
+                    },
+                )
+            }
+
+            composable(
+                Routes.PERSON,
+                arguments = listOf(
+                    navArgument("source") { type = NavType.StringType },
+                    navArgument("personId") { type = NavType.StringType },
+                ),
+            ) {
+                PersonScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDetail = { source, mediaType, mediaId ->
+                        navController.navigate(
+                            Routes.details(source, mediaType, mediaId),
+                        )
                     },
                 )
             }

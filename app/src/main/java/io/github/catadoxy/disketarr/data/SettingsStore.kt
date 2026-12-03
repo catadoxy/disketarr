@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import io.github.catadoxy.disketarr.data.model.ListSort
 import io.github.catadoxy.disketarr.data.model.SearchResult
 import io.github.catadoxy.disketarr.data.network.BaseUrlNormalizer
 import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
@@ -160,6 +161,15 @@ class SettingsStore(context: Context) {
         val effective = AnimeLibraryMode.effectiveCategories(selected, animeLibraryMode)
         _categories.value = Categories(selected = selected, available = available, effective = effective)
     }
+
+    /** The order the Lists screen asks Floppy for. */
+    var listSort: ListSort
+        get() = ListSort.fromApiValue(
+            prefs.getString(KEY_LIST_SORT, ListSort.DEFAULT.apiValue),
+        )
+        set(value) {
+            prefs.edit().putString(KEY_LIST_SORT, value.apiValue).apply()
+        }
 
     fun seriesReminders(): Set<String> =
         prefs.getStringSet(KEY_SERIES_REMINDERS, emptySet()) ?: emptySet()
@@ -348,6 +358,7 @@ class SettingsStore(context: Context) {
         private const val KEY_BOTTOM_NAV_ORDER = "bottom_nav_order"
         private const val KEY_ANIME_LIBRARY_MODE = "anime_library_mode"
         private const val KEY_SERIES_REMINDERS = "series_reminders"
+        private const val KEY_LIST_SORT = "list_sort"
         private const val KEY_SAVED_SERVERS = "saved_servers"
     }
 }

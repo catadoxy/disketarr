@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -28,6 +30,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -60,6 +64,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListSort
 import io.github.catadoxy.disketarr.ui.components.AppEmptyState
 import io.github.catadoxy.disketarr.ui.components.AppRetryableError
 import io.github.catadoxy.disketarr.ui.components.AppScreenHeader
@@ -100,6 +105,10 @@ fun ListsScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         AppScreenHeader(title = "Lists") {
+            ListSortMenu(
+                selected = state.sort,
+                onSelect = viewModel::selectSort,
+            )
             IconButton(onClick = { showCreate = true }) {
                 Icon(Icons.Default.Add, contentDescription = "New list")
             }
@@ -221,7 +230,51 @@ fun ListsScreen(
 }
 
 @Composable
-private fun ListCard(list: CustomList, onClick: () -> Unit) {
+private fun ListSortMenu(
+    selected: ListSort,
+    onSelect: (ListSort) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort lists")
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+        ) {
+            Text(
+                text = "SORT BY",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp),
+            )
+            ListSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    trailingIcon = {
+                        if (option == selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ListCard(list: CustomList, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),

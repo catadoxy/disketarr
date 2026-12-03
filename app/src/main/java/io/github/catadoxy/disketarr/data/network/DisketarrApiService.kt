@@ -6,6 +6,7 @@ import io.github.catadoxy.disketarr.data.model.ListMembership
 import io.github.catadoxy.disketarr.data.model.ListPage
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
+import io.github.catadoxy.disketarr.data.model.PersonProfile
 import io.github.catadoxy.disketarr.data.model.SearchResponse
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
 import io.github.catadoxy.disketarr.data.model.TrackedMediaEnvelope
@@ -140,6 +141,7 @@ interface DisketarrApiService {
         @Query("status") statuses: List<String>? = null,
         @Query("rating") rating: String? = null,
         @Query("rating_min") ratingMin: Double? = null,
+        @Query("rating_max") ratingMax: Double? = null,
         @Query("genre") genre: String? = null,
         @Query("year") year: String? = null,
         @Query("progress") progress: String? = null,
@@ -201,6 +203,22 @@ interface DisketarrApiService {
          */
         @Query("library_media_type") libraryMediaType: String? = null,
     ): MediaDetail
+
+    /**
+     * A person or author profile with the first page of their filmography.
+     *
+     * Floppy runs its web profile and returns the same JSON contract here. A
+     * filmography can have hundreds of credits, so later pages are requested
+     * with [creditsPage]; [section] narrows the answer to that one grid.
+     */
+    @GET("api/v1/people/{source}/{person_id}/")
+    suspend fun getPerson(
+        @Path("source") source: String,
+        @Path("person_id") personId: String,
+        @Query("section") section: String? = null,
+        @Query("credits_page") creditsPage: Int? = null,
+        @Query("watched_page") watchedPage: Int? = null,
+    ): PersonProfile
 
     /**
      * Seasons of a show. Unlike the show detail payload - which only carries an

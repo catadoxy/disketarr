@@ -7,6 +7,7 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import io.github.catadoxy.disketarr.data.model.DiscoverRail
 import io.github.catadoxy.disketarr.data.model.LibraryType
+import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SearchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +58,33 @@ val MOVIE_TABS = listOf(
 internal val FILTERABLE_TABS = setOf(BrowseTab.IN_PROGRESS, BrowseTab.WATCHED, BrowseTab.PLANNED)
 
 /**
+ * Movie History is backed by the tracked media list. It used to pin Completed;
+ * these are the statuses the tab can now show. Planned is deliberately absent -
+ * it is a library state, not a history one.
+ */
+internal val MOVIE_HISTORY_DEFAULT_STATUS: String = MediaStatus.COMPLETED.toString()
+
+internal val MOVIE_HISTORY_STATUS_OPTIONS: List<Pair<String?, String>> = listOf(
+    null to "All statuses",
+    MediaStatus.IN_PROGRESS.toString() to "In progress",
+    MediaStatus.PAUSED.toString() to "Paused",
+    MediaStatus.COMPLETED.toString() to "Completed",
+    MediaStatus.DROPPED.toString() to "Dropped",
+)
+
+internal fun movieHistoryStatuses(status: String?): List<String> =
+    if (status == null) {
+        listOf(
+            MediaStatus.IN_PROGRESS,
+            MediaStatus.PAUSED,
+            MediaStatus.COMPLETED,
+            MediaStatus.DROPPED,
+        ).map { it.toString() }
+    } else {
+        listOf(status)
+    }
+
+/**
  * Whether a calendar entry belongs in the tab of the given media type.
  *
  * The calendar is not media-type specific - it returns every episode that
@@ -87,13 +116,14 @@ internal fun SearchResult.hasNothingLeft(): Boolean = (totalEpisodesLeft ?: 0) <
  * Filtering on the server matters here because a page of media rows is large -
  * filtering a downloaded page would hide anything further down the library.
  *
- * Deliberately absent: the tracking status (each tab pins one) and an "any
- * rating" style filter, since `rating_min`/`rating_max` match your own scores and
- * `rating` only accepts `not_rated`.
+ * Deliberately absent: the tracking status (each tab pins one). The rating
+ * bounds are your own scores, so they back the "My rating" options; `rating`
+ * itself only accepts `not_rated`.
  */
 data class BrowseFilter(
     val rating: String? = null,
     val ratingMin: Double? = null,
+    val ratingMax: Double? = null,
     val genre: String? = null,
     val year: String? = null,
     val progress: String? = null,
@@ -103,11 +133,12 @@ data class BrowseFilter(
     val query: String = "",
 ) {
     val isActive: Boolean
-        get() = rating != null || ratingMin != null || genre != null ||
-            year != null || progress != null || collection != null ||
+        get() = rating != null || ratingMin != null || ratingMax != null ||
+            genre != null || year != null || progress != null || collection != null ||
             sort != null || query.isNotBlank()
 
-    fun cacheKey(tab: BrowseTab): String = "$tab|$rating|$ratingMin|$genre|$year|$progress|$collection|$sort|$direction|$query"
+    fun cacheKey(tab: BrowseTab): String =
+        "$tab|$rating|$ratingMin|$ratingMax|$genre|$year|$progress|$collection|$sort|$direction|$query"
 }
 
 data class BrowseUiState(
@@ -115,6 +146,8 @@ data class BrowseUiState(
     val items: List<SearchResult> = emptyList(),
     val rails: List<DiscoverRail> = emptyList(),
     val filter: BrowseFilter = BrowseFilter(),
+    /** The selected status for movie History; null means all watched statuses. */
+    val historyStatus: String? = MOVIE_HISTORY_DEFAULT_STATUS,
     val loading: Boolean = false,
     val error: String? = null,
     val canLoadMore: Boolean = false,
@@ -222,6 +255,7 @@ open class BrowseViewModel(
         offset = offset,
         rating = filter.rating,
         ratingMin = filter.ratingMin,
+        ratingMax = filter.ratingMax,
         genre = filter.genre,
         year = filter.year,
         progress = filter.progress,
@@ -260,6 +294,12 @@ open class BrowseViewModel(
         if (tab != _uiState.value.tab) load(tab, force = false)
     }
 
+    fun selectHistoryStatus(status: String?) {
+        if (_uiState.value.historyStatus == status) return
+        _uiState.update { it.copy(historyStatus = status) }
+        load(_uiState.value.tab, force = true)
+    }
+
     fun applyFilter(filter: BrowseFilter) {
         _uiState.value = _uiState.value.copy(filter = filter)
         settingsStore.saveBrowseFilter(mediaType, filterToJson(filter))
@@ -275,6 +315,7 @@ open class BrowseViewModel(
             BrowseFilter(
                 rating = o.optString("rating").ifBlank { null },
                 ratingMin = if (o.has("ratingMin")) o.optDouble("ratingMin") else null,
+                ratingMax = if (o.has("ratingMax")) o.optDouble("ratingMax") else null,
                 genre = o.optString("genre").ifBlank { null },
                 year = o.optString("year").ifBlank { null },
                 progress = o.optString("progress").ifBlank { null },
@@ -290,6 +331,7 @@ open class BrowseViewModel(
         val o = JSONObject()
         filter.rating?.let { o.put("rating", it) }
         filter.ratingMin?.let { o.put("ratingMin", it) }
+        filter.ratingMax?.let { o.put("ratingMax", it) }
         filter.genre?.let { o.put("genre", it) }
         filter.year?.let { o.put("year", it) }
         filter.progress?.let { o.put("progress", it) }
@@ -319,6 +361,7 @@ open class BrowseViewModel(
                         items = items,
                         rails = page.rails.orEmpty(),
                         filter = _uiState.value.filter,
+                        historyStatus = _uiState.value.historyStatus,
                         loading = false,
                         canLoadMore = page.hasMore,
                         rawOffset = offset + page.items.size,
@@ -343,7 +386,14 @@ open class BrowseViewModel(
     private suspend fun fetch(tab: BrowseTab, force: Boolean, offset: Int): Result<Page> = runCatching {
         val service = repository.service()
         val filter = _uiState.value.filter
-        val cacheKey = browseCacheKey(mediaType, animeLibraryMode, filter, tab)
+        val cacheKey = buildString {
+            append(browseCacheKey(mediaType, animeLibraryMode, filter, tab))
+            // Each movie-history status is a different result set.
+            if (tab == BrowseTab.HISTORY && mediaType == "movie") {
+                append("|history=")
+                append(_uiState.value.historyStatus ?: "all")
+            }
+        }
 
         if (!force && offset == 0) {
             appCache.browse(cacheKey)?.let { cached ->
@@ -391,11 +441,12 @@ open class BrowseViewModel(
             BrowseTab.HISTORY -> {
                 if (mediaType == "movie") {
                     // Movie history is sparse in the mixed history feed, so use the
-                    // tracked-media list (completed, newest first) instead.
+                    // tracked-media list instead. The status filter chooses which
+                    // states of that library the tab shows.
                     val payload = withTimeoutOrNull(25000) {
                         service.listTrackedMediaRaw(
                             mediaType = mediaType,
-                            statuses = listOf("3"),
+                            statuses = movieHistoryStatuses(_uiState.value.historyStatus),
                             sort = "date_added",
                             direction = "desc",
                             limit = historyPageSize,

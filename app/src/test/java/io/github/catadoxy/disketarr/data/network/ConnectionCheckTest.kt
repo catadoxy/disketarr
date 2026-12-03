@@ -124,6 +124,7 @@ class ConnectionCheckTest {
             statuses: List<String>?,
             rating: String?,
             ratingMin: Double?,
+            ratingMax: Double?,
             genre: String?,
             year: String?,
             progress: String?,
@@ -176,6 +177,13 @@ class ConnectionCheckTest {
         ): Map<String, Any?> = unsupported()
 
         override suspend fun getMediaDetail(mediaType: String, source: String, mediaId: String, libraryMediaType: String?) = unsupported()
+        override suspend fun getPerson(
+            source: String,
+            personId: String,
+            section: String?,
+            creditsPage: Int?,
+            watchedPage: Int?,
+        ) = unsupported()
         override suspend fun getSeasonDetail(
             mediaType: String,
             source: String,

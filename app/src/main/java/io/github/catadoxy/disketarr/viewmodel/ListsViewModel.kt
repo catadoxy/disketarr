@@ -3,8 +3,10 @@ package io.github.catadoxy.disketarr.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.CreateListRequest
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListSort
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import java.io.IOException
 import javax.inject.Inject
@@ -27,6 +29,7 @@ data class ListsUiState(
     val total: Int = 0,
     val loadingMore: Boolean = false,
     val query: String = "",
+    val sort: ListSort = ListSort.DEFAULT,
     val error: String? = null,
     val creating: Boolean = false,
     val actionError: String? = null,
@@ -35,9 +38,12 @@ data class ListsUiState(
 @HiltViewModel
 class ListsViewModel @Inject constructor(
     private val repository: DisketarrRepository,
+    private val settingsStore: SettingsStore,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ListsUiState())
+    private val _uiState = MutableStateFlow(
+        ListsUiState(sort = settingsStore.listSort),
+    )
     val uiState: StateFlow<ListsUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
@@ -67,6 +73,7 @@ class ListsViewModel @Inject constructor(
                 val page = withContext(Dispatchers.IO) {
                     repository.service().getLists(
                         search = _uiState.value.query.takeIf { it.isNotBlank() },
+                        sort = _uiState.value.sort.apiValue,
                         limit = PAGE_SIZE,
                     )
                 }
@@ -98,6 +105,7 @@ class ListsViewModel @Inject constructor(
         if (state.loading || state.refreshing || state.loadingMore) return
         if (state.lists.size >= state.total) return
         val query = state.query
+        val sort = state.sort
         val offset = state.lists.size
         _uiState.update { it.copy(loadingMore = true, error = null) }
         loadMoreJob = viewModelScope.launch {
@@ -105,6 +113,7 @@ class ListsViewModel @Inject constructor(
                 val page = withContext(Dispatchers.IO) {
                     repository.service().getLists(
                         search = query.takeIf { it.isNotBlank() },
+                        sort = sort.apiValue,
                         limit = PAGE_SIZE,
                         offset = offset,
                     )
@@ -137,6 +146,13 @@ class ListsViewModel @Inject constructor(
             delay(350)
             load()
         }
+    }
+
+    fun selectSort(sort: ListSort) {
+        if (sort == _uiState.value.sort) return
+        settingsStore.listSort = sort
+        _uiState.update { it.copy(sort = sort) }
+        load(refresh = _uiState.value.lists.isNotEmpty())
     }
 
     /** Refresh after returning from a detail, without flickering a first load. */
