@@ -21,7 +21,7 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Tappable production companies with studio profiles and credited titles
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, sort them like the web UI, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
 - "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen
-- Configurable bottom navigation: include Lists, choose which library tabs show, and reorder the bar from Settings
+- Configurable bottom navigation: choose which tabs (Shows, Movies, Anime, Lists, Stats) appear and reorder them from Settings; Settings is always pinned last
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
 - Movie History can be filtered by All, In progress, Paused, Completed or Dropped
 - My-rating filters include presets plus an exact rating or custom range
@@ -69,11 +69,12 @@ headers and from the bottom bar when you add the **Lists** item there.
 
 ## Bottom navigation
 
-**Settings → Bottom navigation** shows the current order of the bottom bar.
-Move any item up or down to change where it appears. Lists, Stats and Settings
-are always available; the Show/Movie/Anime tabs still follow the Categories
-selection and Floppy's anime library mode. The chosen order is saved locally and
-used on the next launch.
+**Settings → Categories → Reorder items** is the single editor for both order
+and visibility. Tick or untick Shows, Movies, Anime, Lists and Stats, and use
+the arrows to change where each item appears. Settings is always shown and
+pinned last. The Anime tab still follows Floppy's anime library mode, so a
+ticked Anime entry stays hidden when Floppy files anime in the TV library. The
+chosen order and visibility are saved locally and used on the next launch.
 
 ## Watch history
 
@@ -214,7 +215,7 @@ without them the app can never be updated in place again.
 - Self-signed HTTPS is supported: the app trusts user-installed CAs, so install the server's CA on the device (Settings → Security → Encryption & credentials → Install a certificate → CA certificate) before connecting.
 - Base URLs without a scheme default to `http://` for LAN/loopback addresses and `https://` otherwise.
 - If an external auth layer (Authelia/SSO) fronts Floppy, ensure `/api/v1/*` is reachable by mobile clients.
-- Settings includes saved server profiles, category filters, reminder lead time, and a permissions/diagnostics probe.
+- Settings includes saved server profiles, bottom-bar visibility and order, reminder lead time, and a permissions/diagnostics probe.
 - Floppy files a tracked title in one *library* (`tv`, `anime`, `movie` or `season`), and the same title can be in more than one of them. The app addresses a title by its library, so a title tracked in the TV library shows up in the Shows tab and the same title in the Anime library in the Anime tab. Which library the anime belong to is Floppy's `anime_library_mode` setting, and the app follows it.
 - The app asks Floppy for a library rather than filtering the answer: `media_type=tv` is the TV library, `media_type=anime` the Anime one. The anime move between the two when the mode changes, and a title's own library field does not follow, so the list - not the field - is what says where a title belongs. The cached pages are keyed by the mode and dropped when it changes.
 - The widget's *Shows* list reads the TV library, the Anime library or both - the **Source** setting, offered only when Floppy has an Anime library of its own. Its sort can run in either direction. A show whose aired episodes are all watched is left out while more are still to come. A refresh that cannot reach Floppy keeps the last list that loaded, so the widget does not blank out. Marking an episode watched from the widget keeps the row in place showing "Marking watched...", queues the write, and switches the row to the next episode when Floppy confirms. With no active network the widget says "No network connection" and leaves the row unchanged.

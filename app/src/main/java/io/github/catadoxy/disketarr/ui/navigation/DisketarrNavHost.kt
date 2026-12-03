@@ -23,6 +23,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -152,6 +153,7 @@ fun DisketarrNavHost(
     // ones Floppy does not have and the ones its anime setting rules out.
     val selectedCategories = categories.effective
     val navOrder by settingsStore.bottomNavOrder.collectAsStateWithLifecycle()
+    val hiddenBottomNav by settingsStore.hiddenBottomNav.collectAsStateWithLifecycle()
 
     val navCandidates = mapOf(
         BottomNav.TV to BottomNavItem(Routes.SHOWS, "Shows", Icons.Default.LiveTv),
@@ -164,6 +166,7 @@ fun DisketarrNavHost(
     val bottomNavItems = navOrder.mapNotNull { id ->
         when {
             id in BottomNav.CATEGORIES -> navCandidates[id]?.takeIf { id in selectedCategories }
+            id in BottomNav.HIDEABLE -> navCandidates[id]?.takeIf { id !in hiddenBottomNav }
             else -> navCandidates[id]
         }
     }
@@ -196,30 +199,50 @@ fun DisketarrNavHost(
                     tonalElevation = 0.dp,
                 ) {
                     bottomNavItems.forEach { item ->
-                        val selected = currentRoute == item.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (!selected) {
-                                    navController.navigate(item.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = item.route != Routes.SHOWS
+                        key(item.route) {
+                            val selected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        if (item.route == startDestination) {
+                                            // The start destination is already the
+                                            // root of the back stack. Navigating to
+                                            // it with popUpTo + restoreState can
+                                            // leave the previous tab on screen, so
+                                            // return to it explicitly instead.
+                                            val popped = navController.popBackStack(
+                                                route = startDestination,
+                                                inclusive = false,
+                                                saveState = true,
+                                            )
+                                            if (!popped) {
+                                                navController.navigate(item.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        } else {
+                                            navController.navigate(item.route) {
+                                                popUpTo(startDestination) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
                                         }
-                                        launchSingleTop = true
-                                        restoreState = item.route != Routes.SHOWS
                                     }
-                                }
-                            },
-                            icon = { Icon(item.icon, contentDescription = item.label) },
-                            label = { Text(item.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
+                                },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                        }
                     }
                 }
             }

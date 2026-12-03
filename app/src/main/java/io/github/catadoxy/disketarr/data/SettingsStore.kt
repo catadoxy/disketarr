@@ -126,6 +126,10 @@ class SettingsStore(context: Context) {
     private val _bottomNavOrder = MutableStateFlow(BottomNav.DEFAULT)
     val bottomNavOrder: StateFlow<List<String>> = _bottomNavOrder.asStateFlow()
 
+    /** Non-category destinations (Lists, Stats) the user has unchecked. */
+    private val _hiddenBottomNav = MutableStateFlow<Set<String>>(emptySet())
+    val hiddenBottomNav: StateFlow<Set<String>> = _hiddenBottomNav.asStateFlow()
+
     data class Categories(
         val selected: Set<String> = emptySet(),
         val available: Set<String> = emptySet(),
@@ -134,6 +138,7 @@ class SettingsStore(context: Context) {
 
     init {
         _bottomNavOrder.value = readBottomNavOrder()
+        _hiddenBottomNav.value = readHiddenBottomNav()
         animeLibraryMode = prefs.getString(KEY_ANIME_LIBRARY_MODE, AnimeLibraryMode.ANIME)
             ?: AnimeLibraryMode.ANIME
         refreshCategories()
@@ -153,6 +158,19 @@ class SettingsStore(context: Context) {
         normalized.forEach { array.put(it) }
         prefs.edit().putString(KEY_BOTTOM_NAV_ORDER, array.toString()).apply()
         _bottomNavOrder.value = normalized
+    }
+
+    private fun readHiddenBottomNav(): Set<String> =
+        (prefs.getStringSet(KEY_BOTTOM_NAV_HIDDEN, emptySet()) ?: emptySet())
+            .filter { it in BottomNav.HIDEABLE }
+            .toSet()
+
+    fun setBottomNavVisible(id: String, visible: Boolean) {
+        if (id !in BottomNav.HIDEABLE) return
+        val updated = _hiddenBottomNav.value.toMutableSet()
+        if (visible) updated -= id else updated += id
+        prefs.edit().putStringSet(KEY_BOTTOM_NAV_HIDDEN, updated).apply()
+        _hiddenBottomNav.value = updated
     }
 
     private fun refreshCategories() {
@@ -189,6 +207,7 @@ class SettingsStore(context: Context) {
         prefs.edit().clear().apply()
         refreshCategories()
         _bottomNavOrder.value = BottomNav.DEFAULT
+        _hiddenBottomNav.value = emptySet()
     }
 
     fun recentSearches(limit: Int = 8): List<String> {
@@ -356,6 +375,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SELECTED_CATEGORIES = "selected_categories"
         private const val KEY_AVAILABLE_CATEGORIES = "available_categories"
         private const val KEY_BOTTOM_NAV_ORDER = "bottom_nav_order"
+        private const val KEY_BOTTOM_NAV_HIDDEN = "bottom_nav_hidden"
         private const val KEY_ANIME_LIBRARY_MODE = "anime_library_mode"
         private const val KEY_SERIES_REMINDERS = "series_reminders"
         private const val KEY_LIST_SORT = "list_sort"

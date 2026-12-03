@@ -34,6 +34,18 @@ class BottomNavTest {
     }
 
     @Test
+    fun settings_is_pinned_last_even_when_supplied_first() {
+        val normalized = BottomNav.normalize(
+            listOf(BottomNav.SETTINGS, BottomNav.MOVIE, BottomNav.TV),
+        )
+
+        assertEquals(BottomNav.MOVIE, normalized.first())
+        assertEquals(BottomNav.SETTINGS, normalized.last())
+        assertEquals(BottomNav.ALL.toSet(), normalized.toSet())
+        assertEquals(BottomNav.ALL.size, normalized.size)
+    }
+
+    @Test
     fun categories_are_only_the_library_tabs() {
         assertTrue(BottomNav.TV in BottomNav.CATEGORIES)
         assertTrue(BottomNav.MOVIE in BottomNav.CATEGORIES)
