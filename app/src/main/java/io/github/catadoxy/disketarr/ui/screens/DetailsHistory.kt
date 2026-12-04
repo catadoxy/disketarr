@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,8 +59,10 @@ internal fun DetailsHistoryTab(
     canLogAnotherWatch: Boolean,
     onLogAnotherWatch: () -> Unit,
     onSaveEntry: (Consumption, HistoryEntryUpdate) -> Unit,
+    onDeleteEntry: (Consumption) -> Unit,
 ) {
     var editing by remember { mutableStateOf<Consumption?>(null) }
+    var deleting by remember { mutableStateOf<Consumption?>(null) }
 
     Column(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -115,7 +118,11 @@ internal fun DetailsHistoryTab(
             )
         } else {
             entries.forEach { entry ->
-                HistoryEntryCard(entry = entry, onEdit = { editing = entry })
+                HistoryEntryCard(
+                    entry = entry,
+                    onEdit = { editing = entry },
+                    onDelete = { deleting = entry },
+                )
             }
         }
     }
@@ -130,10 +137,41 @@ internal fun DetailsHistoryTab(
             },
         )
     }
+
+    deleting?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete watch entry?") },
+            text = {
+                Text(
+                    "This removes this play from Floppy. If it is the only entry, " +
+                        "the title will no longer be tracked.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        deleting = null
+                        onDeleteEntry(entry)
+                    },
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun HistoryEntryCard(entry: Consumption, onEdit: () -> Unit) {
+private fun HistoryEntryCard(
+    entry: Consumption,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -159,6 +197,9 @@ private fun HistoryEntryCard(entry: Consumption, onEdit: () -> Unit) {
                 }
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit watch entry")
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete watch entry")
                 }
             }
 

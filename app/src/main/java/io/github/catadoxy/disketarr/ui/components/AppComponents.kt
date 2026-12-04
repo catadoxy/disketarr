@@ -21,24 +21,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,13 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -68,6 +70,8 @@ import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.NextEpisode
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
+import io.github.catadoxy.disketarr.data.model.TitleLayout
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -103,49 +107,103 @@ fun AppScreenHeader(
     }
 }
 
-/** A two-button grid/list switch used by title collections. */
+/** The display-options menu used by title collections. */
 @Composable
-fun LayoutToggle(
-    grid: Boolean,
-    onGridChange: (Boolean) -> Unit,
+fun DisplayOptionsMenu(
+    layout: TitleLayout,
+    columns: TitleGridColumns,
+    onLayoutChange: (TitleLayout) -> Unit,
+    onColumnsChange: (TitleGridColumns) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        LayoutToggleButton(
-            selected = grid,
-            icon = Icons.Default.GridView,
-            contentDescription = "Grid layout",
-            onClick = { onGridChange(true) },
-        )
-        LayoutToggleButton(
-            selected = !grid,
-            icon = Icons.AutoMirrored.Filled.List,
-            contentDescription = "List layout",
-            onClick = { onGridChange(false) },
-        )
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "Display options",
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            MenuLabel("Layout")
+            LayoutMenuItem(
+                label = "List",
+                selected = layout == TitleLayout.LIST,
+                onClick = { onLayoutChange(TitleLayout.LIST) },
+            )
+            LayoutMenuItem(
+                label = "Grid",
+                selected = layout == TitleLayout.GRID,
+                onClick = { onLayoutChange(TitleLayout.GRID) },
+            )
+            if (layout == TitleLayout.GRID) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                MenuLabel("Columns (phones)")
+                TitleGridColumns.entries.forEach { option ->
+                    LayoutMenuItem(
+                        label = when (option) {
+                            TitleGridColumns.AUTO -> "Auto (3 on phones)"
+                            TitleGridColumns.THREE -> "3 columns"
+                            TitleGridColumns.FOUR -> "4 columns"
+                        },
+                        selected = columns == option,
+                        onClick = { onColumnsChange(option) },
+                    )
+                }
+                Text(
+                    text = "Tablets use the adaptive grid.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun LayoutToggleButton(
+private fun MenuLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun LayoutMenuItem(
+    label: String,
     selected: Boolean,
-    icon: ImageVector,
-    contentDescription: String,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = {
+            RadioButton(
+                selected = selected,
+                onClick = null,
             )
+        },
+        onClick = onClick,
+    )
+}
+
+/**
+ * Phone grids use the selected fixed count; [TitleGridColumns.AUTO] is three
+ * columns on phones. Tablets always keep the adaptive grid.
+ */
+@Composable
+fun titleGridCells(columns: TitleGridColumns): GridCells {
+    return if (LocalConfiguration.current.screenWidthDp >= 600) {
+        GridCells.Adaptive(110.dp)
+    } else {
+        when (columns) {
+            TitleGridColumns.FOUR -> GridCells.Fixed(4)
+            TitleGridColumns.AUTO, TitleGridColumns.THREE -> GridCells.Fixed(3)
         }
     }
 }
@@ -374,21 +432,26 @@ private fun WatchState(item: SearchResult) {
 }
 
 /**
- * A poster-first card for grid layouts. Used by person credits and list items;
- * [onRemove] adds the delete overlay shown for editable lists.
+ * A fixed-ratio poster card for grid layouts. The two-line title area keeps
+ * every card in a row the same height. A completed title gets a watched badge,
+ * or an add/remove action when the caller supplies one.
  */
 @Composable
 fun TitleGridCard(
     image: String?,
     title: String,
-    subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    watchedLabel: String? = null,
+    watched: Boolean = false,
+    onAdd: (() -> Unit)? = null,
+    adding: Boolean = false,
+    added: Boolean = false,
     onRemove: (() -> Unit)? = null,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(0.56f),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -396,21 +459,21 @@ fun TitleGridCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .clickable(onClick = onClick)
-                .padding(8.dp),
+                .padding(6.dp),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = title.take(1).uppercase().ifBlank { "?" },
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (!image.isNullOrBlank()) {
@@ -422,30 +485,77 @@ fun TitleGridCard(
                     )
                 }
                 if (onRemove != null) {
-                    Box(
+                    Surface(
+                        onClick = onRemove,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        contentColor = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .size(48.dp)
-                            .clickable(onClick = onRemove)
-                            .semantics {
-                                contentDescription = "Remove from list"
-                                role = Role.Button
-                            },
-                        contentAlignment = Alignment.Center,
+                            .padding(2.dp)
+                            .size(32.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Remove from list",
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(16.dp),
+                        )
+                    }
+                } else if (onAdd != null) {
+                    Surface(
+                        onClick = onAdd,
+                        enabled = !adding && !added,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .size(32.dp),
+                    ) {
+                        when {
+                            adding -> CircularProgressIndicator(
+                                strokeWidth = 2.dp,
                                 modifier = Modifier
                                     .padding(8.dp)
-                                    .size(18.dp),
+                                    .size(16.dp),
+                            )
+
+                            added -> Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Added to list",
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(16.dp),
+                            )
+
+                            else -> Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add to list",
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(16.dp),
                             )
                         }
+                    }
+                } else if (watched) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Watched",
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(14.dp),
+                        )
                     }
                 }
             }
@@ -454,41 +564,11 @@ fun TitleGridCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 6.dp),
             )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            if (!watchedLabel.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = watchedLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 }

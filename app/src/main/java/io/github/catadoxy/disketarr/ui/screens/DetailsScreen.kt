@@ -97,6 +97,7 @@ import io.github.catadoxy.disketarr.data.model.LinkedStudio
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
+import io.github.catadoxy.disketarr.data.model.isSafeToUntrack
 import io.github.catadoxy.disketarr.viewmodel.DetailsUiState
 import io.github.catadoxy.disketarr.viewmodel.DetailsViewModel
 import io.github.catadoxy.disketarr.viewmodel.AppearsOnState
@@ -157,6 +158,7 @@ fun DetailsScreen(
     onOpenList: (Int) -> Unit = {},
     onOpenPerson: (source: String, personId: String) -> Unit = { _, _ -> },
     onOpenStudio: (source: String, studioId: String) -> Unit = { _, _ -> },
+    onOpenGenre: (String) -> Unit = {},
 ) {
     val viewModel: DetailsViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -311,6 +313,7 @@ fun DetailsScreen(
                                         onOpenAppearsOn = { showAppearsOn = true },
                                         onOpenPerson = onOpenPerson,
                                         onOpenStudio = onOpenStudio,
+                                        onOpenGenre = onOpenGenre,
                                     )
                                 }
 
@@ -328,6 +331,9 @@ fun DetailsScreen(
                                         },
                                         onSaveEntry = { entry, update ->
                                             viewModel.updateHistoryEntry(detail, entry, update)
+                                        },
+                                        onDeleteEntry = { entry ->
+                                            viewModel.deleteHistoryEntry(detail, entry)
                                         },
                                     )
                                 }
@@ -465,6 +471,7 @@ private fun OverviewTab(
     onOpenAppearsOn: () -> Unit,
     onOpenPerson: (source: String, personId: String) -> Unit,
     onOpenStudio: (source: String, studioId: String) -> Unit,
+    onOpenGenre: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BackdropHeader(detail)
@@ -517,7 +524,7 @@ private fun OverviewTab(
             SynopsisBlock(detail.synopsis)
 
             if (!detail.genres.isNullOrEmpty()) {
-                GenreSection(detail.genres)
+                GenreSection(genres = detail.genres, onOpenGenre = onOpenGenre)
             }
 
             if (!detail.studiosLinked.isNullOrEmpty()) {
@@ -1131,51 +1138,53 @@ private fun ActionButtons(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val tracked = !detail.consumptions.isNullOrEmpty()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!tracked) {
-                var showTrackDialog by remember(detail.id, detail.mediaId) { mutableStateOf(false) }
+        if (!tracked || detail.isSafeToUntrack()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!tracked) {
+                    var showTrackDialog by remember(detail.id, detail.mediaId) { mutableStateOf(false) }
 
-                Button(
-                    onClick = { showTrackDialog = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Track")
-                }
+                    Button(
+                        onClick = { showTrackDialog = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Track")
+                    }
 
-                if (showTrackDialog) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { showTrackDialog = false },
-                        title = { Text("Track this title") },
-                        text = { Text("How do you want to track it?") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                viewModel.markWatched(detail)
-                                showTrackDialog = false
-                            }) { Text("Mark watched") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = {
-                                viewModel.addToTracker(detail)
-                                showTrackDialog = false
-                            }) { Text("Add as planned") }
-                        },
-                    )
-                }
-            } else {
-                OutlinedButton(
-                    onClick = { viewModel.untrack(detail) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Untrack")
+                    if (showTrackDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showTrackDialog = false },
+                            title = { Text("Track this title") },
+                            text = { Text("How do you want to track it?") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.markWatched(detail)
+                                    showTrackDialog = false
+                                }) { Text("Mark watched") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    viewModel.addToTracker(detail)
+                                    showTrackDialog = false
+                                }) { Text("Add as planned") }
+                            },
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { viewModel.untrack(detail) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Untrack")
+                    }
                 }
             }
         }
@@ -1223,7 +1232,7 @@ private fun SynopsisBlock(synopsis: String?) {
 }
 
 @Composable
-private fun GenreSection(genres: List<String>) {
+private fun GenreSection(genres: List<String>, onOpenGenre: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "Genres",
@@ -1237,6 +1246,7 @@ private fun GenreSection(genres: List<String>) {
         ) {
             genres.take(6).forEach { genre ->
                 Surface(
+                    onClick = { onOpenGenre(genre) },
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {

@@ -19,4 +19,20 @@ class TitleLayoutTest {
             assertEquals(layout, TitleLayout.fromStorage(layout.name))
         }
     }
+
+    @Test
+    fun explicit_default_is_used_for_missing_or_unknown_values() {
+        assertEquals(TitleLayout.GRID, TitleLayout.fromStorage(null, TitleLayout.GRID))
+        assertEquals(TitleLayout.GRID, TitleLayout.fromStorage("unknown", TitleLayout.GRID))
+    }
+
+    @Test
+    fun grid_columns_default_to_auto_and_round_trip() {
+        assertEquals(TitleGridColumns.AUTO, TitleGridColumns.DEFAULT)
+        assertEquals(TitleGridColumns.AUTO, TitleGridColumns.fromStorage(null))
+        assertEquals(TitleGridColumns.AUTO, TitleGridColumns.fromStorage("unknown"))
+        TitleGridColumns.entries.forEach { columns ->
+            assertEquals(columns, TitleGridColumns.fromStorage(columns.name))
+        }
+    }
 }

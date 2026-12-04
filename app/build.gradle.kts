@@ -41,8 +41,8 @@ android {
         applicationId = "io.github.catadoxy.disketarr"
         minSdk = 26
         targetSdk = 35
-        versionCode = 48
-        versionName = "0.4.29"
+        versionCode = 49
+        versionName = "0.4.30"
     }
 
     buildTypes {

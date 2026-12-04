@@ -10,19 +10,20 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 - List and grid result layouts with pagination
 - Media details:
   - One title block with a compact title bar that appears on scroll
-  - Track / untrack
+  - Track, and untrack only while a title is planned (Floppy deletes its history with a tracked entry)
   - Mark watched / unmark
   - One ratings section with the source score, IMDb score and your own 0.0–10.0 rating
   - Compact facts: status, runtime, seasons/episodes and director
+  - Tappable genre chips that open every tracked title in that genre
   - Season & episode progress for shows
   - Per-series reminder bell
-  - Per-title watch history with editable entries
+  - Per-title watch history with editable and deletable entries
   - Log another watch for movies
   - Add or remove the title from any of your Floppy lists
   - Cast and full crew lists, with tappable person profiles: Watched Content first, then Filmography, with list or grid layout
   - Tappable production companies with studio profiles and credited titles
 - Lists: browse your lists, open a list's titles, create, rename and delete manual lists, sort them like the web UI, and add or remove titles. Smart lists are shown read-only because their contents follow Floppy's rules.
-- "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen
+- "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen, with the most populated lists first; the list picker on a title has a name search.
 - Configurable bottom navigation: choose which tabs (Shows, Movies, Anime, Lists, Stats) appear and reorder them from Settings; Settings is always pinned last
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
 - Movie History can be filtered by All, In progress, Paused, Completed or Dropped
@@ -59,8 +60,17 @@ headers and from the bottom bar when you add the **Lists** item there.
 - Open a title: an **Appears on (n)** button opens every list containing it as
   the same cards used on the Lists screen. **Manage lists** adds or removes the
   title, or creates a new list and adds the title in one step.
-- List detail shows every title with pagination, pull-to-refresh, removal, a
-  list/grid toggle and a link back to the media detail screen.
+- List detail shows every title in Floppy's saved **Custom** order, with
+  pagination, pull-to-refresh, a list/grid toggle and a link back to the media
+  detail screen. Reordering stays in Floppy.
+- Search within a list and order the results by **Custom**, **Title** or
+  **Rating**. Both run on Floppy, so they cover every page, not just the loaded
+  one. Progress and status sorting need a Floppy API change.
+- **Edit list titles** lets you remove titles with a trash icon and a
+  confirmation; the icon is hidden until edit mode so a normal tap only opens
+  the title.
+- Manual lists have an **Add title** card (grid) or button (list) that opens a
+  search scoped to that list. Tap the plus on a result to add it directly.
 - Smart lists are read-only in the app: Floppy fills them from their rules, so
   item changes and edit/delete actions are disabled. Manage their rules in
   Floppy.
@@ -80,24 +90,42 @@ chosen order and visibility are saved locally and used on the next launch.
 
 ## Title layout
 
-Person profiles and list detail pages have a grid/list switch in their header.
-The choice is saved separately for person profiles and list pages, so a crowded
-filmography can use a poster grid while a list with removal actions stays in
-rows. Grid cards keep the poster, title and metadata; on editable lists the
-delete action moves to an overlay on the poster.
+Person profiles, list detail, genre and search headers share a **Display options**
+menu. It stores the layout and phone column count separately for each screen:
+choose List or Grid, and **Auto**, **3** or **4** columns in grid mode. Auto is
+three columns on phones; tablets always use the adaptive grid. Grid cards use a
+fixed height and show the poster and title, with a watched badge for completed
+titles and no remove button. Manual list grids end with an **Add title** card
+that opens the list-scoped search; list layout shows the same action as a
+button. Removing a title from a list is only possible in **Edit list titles**
+mode.
 
 ## Watch history
 
 A movie or show with history has a **History** tab on its detail page. It lists
 each recorded watch with its status, score, progress, dates and notes. Tap the
-edit button on an entry to change those fields.
+edit button on an entry to change those fields, or the delete button to remove
+that play. Deleting one of several entries leaves the other watches and the
+tracked title in place; deleting the last entry also removes the title from the
+tracked library.
 
 For movies, **Log another watch** appends a new history entry. Floppy keeps only
 one show-level history entry for a TV series, so repeat TV watches are logged per
 season or episode in Floppy rather than from this tab.
 
+**Untrack is only offered for planned titles.** Floppy's delete endpoint removes
+the tracked entry and all of its consumption records, which is the entire watch
+history. The app hides Untrack once a title has been watched; preserving history
+while removing a tracked title would require a Floppy API change.
+
 The Movies **History** tab is backed by Floppy's tracked library, so its status
 filter can show All, In progress, Paused, Completed or Dropped titles.
+
+## Genres
+
+Tap a genre on a title to open every tracked movie, TV show and anime carrying
+that genre. The genre screen has a list/grid switch and paginates through the
+results.
 
 ## Details layout
 

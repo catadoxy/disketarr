@@ -13,10 +13,13 @@ import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.data.model.SeasonSummary
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
+import io.github.catadoxy.disketarr.data.model.isSafeToUntrack
+import io.github.catadoxy.disketarr.data.model.sortedForAppearsOn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.AppCacheRepository
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -937,6 +940,61 @@ class DetailsViewModel @Inject constructor(
         _uiState.value = current.copy(detail = refreshed)
     }
 
+    /**
+     * Delete one exact consumption/history entry. Deleting the last entry also
+     * removes the title from the tracked library, which is why the UI asks for
+     * confirmation first.
+     */
+    fun deleteHistoryEntry(detail: MediaDetail, entry: Consumption) {
+        if (_historyBusy.value) return
+        val source = detail.source?.takeIf { it.isNotBlank() } ?: run {
+            _actionMessage.value = "Could not identify this media."
+            return
+        }
+        val mediaId = detail.mediaId?.takeIf { it.isNotBlank() }
+            ?: detail.id?.toString()
+            ?: run {
+                _actionMessage.value = "Could not identify this media."
+                return
+            }
+        val consumptionId = entry.consumptionId.takeIf { it > 0 } ?: run {
+            _actionMessage.value = "Could not identify this watch entry."
+            return
+        }
+        _historyBusy.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val response = repository.service().deleteMediaConsumption(
+                        mediaType = detail.mediaType,
+                        source = source,
+                        mediaId = mediaId,
+                        consumptionId = consumptionId.toString(),
+                        libraryMediaType = consumptionLibraryParam,
+                    )
+                    if (!response.isSuccessful && response.code() != 204) {
+                        throw IOException("HTTP ${response.code()}")
+                    }
+                    _actionMessage.value = "Watch entry deleted."
+                    appCache.invalidateAfterWrite(
+                        appCache.detailKey(detail.mediaType, source, mediaId, library),
+                    )
+                }
+                try {
+                    refreshHistoryDetail(detail)
+                } catch (_: Exception) {
+                    // The delete succeeded; a stale list will refresh on reload.
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _actionMessage.value = "Delete watch failed: ${e.message ?: "unknown error"}"
+            } finally {
+                _historyBusy.value = false
+            }
+        }
+    }
+
     fun markWatched(detail: MediaDetail) {
         viewModelScope.launch {
             try {
@@ -1122,6 +1180,11 @@ class DetailsViewModel @Inject constructor(
     }
 
     fun untrack(detail: MediaDetail) {
+        if (!detail.isSafeToUntrack()) {
+            _actionMessage.value = "Untrack is only available for planned titles. " +
+                "Delete individual plays from the History tab instead."
+            return
+        }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -1223,7 +1286,7 @@ class DetailsViewModel @Inject constructor(
                             libraryMediaType = LibraryType.apiParam(library),
                         ).lists.orEmpty().map { it.listId }
                     }
-                    fetchListsByIds(service, memberIds)
+                    fetchListsByIds(service, memberIds).sortedForAppearsOn()
                 }
                 _appearsOn.update {
                     it.copy(loading = false, lists = lists, error = null)

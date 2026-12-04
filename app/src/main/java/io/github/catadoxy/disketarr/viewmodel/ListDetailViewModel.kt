@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListItemSort
 import io.github.catadoxy.disketarr.data.model.ListUsernamesRequest
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
 import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.model.UpdateListRequest
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
@@ -15,8 +17,10 @@ import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +36,10 @@ data class ListDetailUiState(
     val items: List<SearchResult> = emptyList(),
     val total: Int = 0,
     val loadingMore: Boolean = false,
+    /** Server-side title search inside this list. */
+    val query: String = "",
+    /** Server-side order of the list's titles; Custom is Floppy's saved order. */
+    val sort: ListItemSort = ListItemSort.DEFAULT,
     val error: String? = null,
     val actionMessage: String? = null,
     val updating: Boolean = false,
@@ -67,15 +75,27 @@ class ListDetailViewModel @Inject constructor(
 
     private val listId: String = savedStateHandle.get<String>("listId").orEmpty()
 
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var searchJob: Job? = null
+
     private val _uiState = MutableStateFlow(ListDetailUiState())
     val uiState: StateFlow<ListDetailUiState> = _uiState.asStateFlow()
 
     private val _layout = MutableStateFlow(settingsStore.listTitleLayout)
     val layout: StateFlow<TitleLayout> = _layout.asStateFlow()
 
+    private val _columns = MutableStateFlow(settingsStore.listTitleColumns)
+    val columns: StateFlow<TitleGridColumns> = _columns.asStateFlow()
+
     fun setLayout(layout: TitleLayout) {
         _layout.value = layout
         settingsStore.listTitleLayout = layout
+    }
+
+    fun setColumns(columns: TitleGridColumns) {
+        _columns.value = columns
+        settingsStore.listTitleColumns = columns
     }
 
     private val _sharing = MutableStateFlow(ListSharingState())
@@ -85,24 +105,58 @@ class ListDetailViewModel @Inject constructor(
         load()
     }
 
-    fun load(refresh: Boolean = false) {
+    /**
+     * Load the first page.
+     *
+     * [reloadList] is false for a search or sort change: the items come from
+     * the same list, so only the items need another request. A refresh or the
+     * first load reads the list too, which keeps its item count and breakdown
+     * in step after an edit or removal.
+     */
+    fun load(refresh: Boolean = false, reloadList: Boolean = true) {
         if (listId.isBlank()) {
             _uiState.value = ListDetailUiState(loading = false, error = "List not found.")
             return
         }
-        val current = _uiState.value
-        if (current.loading || current.refreshing) return
-        _uiState.update { it.copy(loading = !refresh, refreshing = refresh, error = null) }
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+        val query = _uiState.value.query
+        val sort = _uiState.value.sort
+        val existingList = _uiState.value.list
+        _uiState.update {
+            it.copy(
+                loading = !refresh,
+                refreshing = refresh,
+                loadingMore = false,
+                error = null,
+            )
+        }
+        loadJob = viewModelScope.launch {
             try {
                 val (list, page) = withContext(Dispatchers.IO) {
                     val service = repository.service()
-                    coroutineScope {
-                        val listRequest = async { service.getList(listId) }
-                        val itemsRequest = async {
-                            service.getListItems(listId, limit = PAGE_SIZE, offset = 0)
+                    if (reloadList || existingList == null) {
+                        coroutineScope {
+                            val listRequest = async { service.getList(listId) }
+                            val itemsRequest = async {
+                                service.getListItems(
+                                    listId = listId,
+                                    search = query.takeIf { it.isNotBlank() },
+                                    sort = sort.apiValue,
+                                    limit = PAGE_SIZE,
+                                    offset = 0,
+                                )
+                            }
+                            listRequest.await() to itemsRequest.await()
                         }
-                        listRequest.await() to itemsRequest.await()
+                    } else {
+                        existingList to service.getListItems(
+                            listId = listId,
+                            search = query.takeIf { it.isNotBlank() },
+                            sort = sort.apiValue,
+                            limit = PAGE_SIZE,
+                            offset = 0,
+                        )
                     }
                 }
                 val items = page.extractRowsSafely().toSearchResults()
@@ -116,6 +170,8 @@ class ListDetailViewModel @Inject constructor(
                         error = null,
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(
@@ -135,16 +191,42 @@ class ListDetailViewModel @Inject constructor(
         if (state.list != null) load(refresh = true)
     }
 
+    /**
+     * Change the server-side title search. Typing is debounced so a request is
+     * not sent for every character.
+     */
+    fun onQueryChange(query: String) {
+        if (query == _uiState.value.query) return
+        _uiState.update { it.copy(query = query) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            load(reloadList = false)
+        }
+    }
+
+    /** Change the server-side order of the list's titles. */
+    fun selectSort(sort: ListItemSort) {
+        if (sort == _uiState.value.sort) return
+        searchJob?.cancel()
+        _uiState.update { it.copy(sort = sort) }
+        load(reloadList = false)
+    }
+
     fun loadMore() {
         val state = _uiState.value
         if (state.loading || state.refreshing || state.loadingMore) return
         if (state.items.size >= state.total) return
+        val query = state.query
+        val sort = state.sort
         _uiState.update { it.copy(loadingMore = true) }
-        viewModelScope.launch {
+        loadMoreJob = viewModelScope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
                     repository.service().getListItems(
-                        listId,
+                        listId = listId,
+                        search = query.takeIf { it.isNotBlank() },
+                        sort = sort.apiValue,
                         limit = PAGE_SIZE,
                         offset = _uiState.value.items.size,
                     )
@@ -160,6 +242,8 @@ class ListDetailViewModel @Inject constructor(
                         total = page.asPaginationTotalOrNull() ?: it.total,
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(
@@ -452,6 +536,7 @@ class ListDetailViewModel @Inject constructor(
 
     private companion object {
         const val PAGE_SIZE = 100
+        const val SEARCH_DEBOUNCE_MS = 350L
     }
 }
 

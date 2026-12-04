@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.PersonProfile
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
 import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import java.io.IOException
@@ -50,9 +51,17 @@ class PersonViewModel @Inject constructor(
     private val _layout = MutableStateFlow(settingsStore.personTitleLayout)
     val layout: StateFlow<TitleLayout> = _layout.asStateFlow()
 
+    private val _columns = MutableStateFlow(settingsStore.personTitleColumns)
+    val columns: StateFlow<TitleGridColumns> = _columns.asStateFlow()
+
     fun setLayout(layout: TitleLayout) {
         _layout.value = layout
         settingsStore.personTitleLayout = layout
+    }
+
+    fun setColumns(columns: TitleGridColumns) {
+        _columns.value = columns
+        settingsStore.personTitleColumns = columns
     }
 
     init {

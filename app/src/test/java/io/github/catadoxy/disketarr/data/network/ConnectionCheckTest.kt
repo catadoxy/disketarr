@@ -183,6 +183,8 @@ class ConnectionCheckTest {
 
         override suspend fun getListItems(
             listId: String,
+            search: String?,
+            sort: String?,
             limit: Int?,
             offset: Int?,
         ): Map<String, Any?> = unsupported()
@@ -216,6 +218,14 @@ class ConnectionCheckTest {
             consumptionId: String,
             libraryMediaType: String?,
             request: io.github.catadoxy.disketarr.data.model.MediaUpdateRequest,
+        ) = unsupported()
+
+        override suspend fun deleteMediaConsumption(
+            mediaType: String,
+            source: String,
+            mediaId: String,
+            consumptionId: String,
+            libraryMediaType: String?,
         ) = unsupported()
 
         override suspend fun addMediaToList(

@@ -49,11 +49,13 @@ import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.PersonCount
 import io.github.catadoxy.disketarr.data.model.PersonCredit
 import io.github.catadoxy.disketarr.data.model.PersonHero
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
 import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.ui.components.AppEmptyState
 import io.github.catadoxy.disketarr.ui.components.AppRetryableError
-import io.github.catadoxy.disketarr.ui.components.LayoutToggle
+import io.github.catadoxy.disketarr.ui.components.DisplayOptionsMenu
 import io.github.catadoxy.disketarr.ui.components.TitleGridCard
+import io.github.catadoxy.disketarr.ui.components.titleGridCells
 import io.github.catadoxy.disketarr.viewmodel.PersonSection
 import io.github.catadoxy.disketarr.viewmodel.PersonUiState
 import io.github.catadoxy.disketarr.viewmodel.PersonViewModel
@@ -70,6 +72,7 @@ fun PersonScreen(
     val viewModel: PersonViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val columns by viewModel.columns.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -94,11 +97,11 @@ fun PersonScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            LayoutToggle(
-                grid = layout == TitleLayout.GRID,
-                onGridChange = { grid ->
-                    viewModel.setLayout(if (grid) TitleLayout.GRID else TitleLayout.LIST)
-                },
+            DisplayOptionsMenu(
+                layout = layout,
+                columns = columns,
+                onLayoutChange = viewModel::setLayout,
+                onColumnsChange = viewModel::setColumns,
             )
         }
 
@@ -119,6 +122,7 @@ fun PersonScreen(
             state.profile != null -> PersonContent(
                 state = state,
                 layout = layout,
+                columns = columns,
                 onLoadMore = viewModel::loadMore,
                 onOpenDetail = onOpenDetail,
             )
@@ -132,6 +136,7 @@ fun PersonScreen(
 private fun PersonContent(
     state: PersonUiState,
     layout: TitleLayout,
+    columns: TitleGridColumns,
     onLoadMore: (PersonSection) -> Unit,
     onOpenDetail: (source: String, mediaType: String, mediaId: String) -> Unit,
 ) {
@@ -152,11 +157,11 @@ private fun PersonContent(
 
     val isGrid = layout == TitleLayout.GRID
     LazyVerticalGrid(
-        columns = if (isGrid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1),
+        columns = if (isGrid) titleGridCells(columns) else GridCells.Fixed(1),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             PersonHeroCard(
@@ -271,8 +276,7 @@ private fun PersonCreditCard(
         TitleGridCard(
             image = credit.imageUrl,
             title = credit.title.ifBlank { "Untitled" },
-            subtitle = creditMeta(credit),
-            watchedLabel = creditWatchedLabel(credit),
+            watched = credit.watched,
             onClick = onClick,
         )
     } else {

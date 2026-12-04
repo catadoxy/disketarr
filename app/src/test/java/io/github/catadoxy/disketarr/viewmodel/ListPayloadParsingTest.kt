@@ -37,6 +37,19 @@ class ListPayloadParsingTest {
     }
 
     @Test
+    fun keeps_the_server_custom_order_of_list_items() {
+        val payload = requireNotNull(
+            moshi.adapter(Map::class.java).fromJson(CUSTOM_ORDER_ITEMS_JSON),
+        )
+
+        val titles = payload.extractRowsSafely().toSearchResults().map { it.title }
+
+        // Floppy's saved Custom order is deliberately not alphabetical, and the
+        // app must not re-sort the page it receives.
+        assertEquals(listOf("Zeta", "Alpha"), titles)
+    }
+
+    @Test
     fun keeps_season_identity_for_season_list_entries() {
         val payload = requireNotNull(
             moshi.adapter(Map::class.java).fromJson(SEASON_ITEMS_JSON),
@@ -64,6 +77,15 @@ class ListPayloadParsingTest {
              "results":[{"id":13550,"item":{"media_id":"81723","source":"tmdb",
              "media_type":"season","library_media_type":"season","title":"Season 2",
              "season_number":2},"status":0,"progress":0,"rank":null}]}
+        """
+
+        const val CUSTOM_ORDER_ITEMS_JSON = """
+            {"pagination":{"total":2,"limit":20,"offset":0,"next":null,"previous":null},
+             "results":[
+              {"id":13549,"item":{"media_id":"1","source":"tmdb","media_type":"movie",
+              "library_media_type":"movie","title":"Zeta"},"status":0,"progress":0,"rank":null},
+              {"id":13550,"item":{"media_id":"2","source":"tmdb","media_type":"movie",
+              "library_media_type":"movie","title":"Alpha"},"status":0,"progress":0,"rank":null}]}
         """
     }
 }

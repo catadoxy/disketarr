@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -42,6 +43,8 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.ui.screens.AnimeScreen
 import io.github.catadoxy.disketarr.ui.screens.DetailsScreen
+import io.github.catadoxy.disketarr.ui.screens.GenreScreen
+import io.github.catadoxy.disketarr.ui.screens.ListAddSearchUi
 import io.github.catadoxy.disketarr.ui.screens.ListDetailScreen
 import io.github.catadoxy.disketarr.ui.screens.ListsScreen
 import io.github.catadoxy.disketarr.ui.screens.MoviesScreen
@@ -52,6 +55,7 @@ import io.github.catadoxy.disketarr.ui.screens.SetupScreen
 import io.github.catadoxy.disketarr.ui.screens.ShowsScreen
 import io.github.catadoxy.disketarr.ui.screens.StatisticsScreen
 import io.github.catadoxy.disketarr.ui.screens.StudioScreen
+import io.github.catadoxy.disketarr.viewmodel.ListAddViewModel
 
 
 private object Routes {
@@ -64,15 +68,21 @@ private object Routes {
     const val SETTINGS = "settings"
     const val LISTS = "lists"
     const val LIST_DETAIL = "lists/{listId}"
+    const val LIST_ADD = "lists/{listId}/add"
     const val DETAILS = "details/{source}/{mediaType}/{mediaId}?library={library}&season={season}"
     const val PERSON = "person/{source}/{personId}"
     const val STUDIO = "studio/{source}/{studioId}"
+    const val GENRE = "genre/{genre}"
 
     fun listDetail(listId: Int): String = "lists/$listId"
+
+    fun listAdd(listId: String): String = "lists/$listId/add"
 
     fun person(source: String, personId: String): String = "person/$source/$personId"
 
     fun studio(source: String, studioId: String): String = "studio/$source/$studioId"
+
+    fun genre(genre: String): String = "genre/${Uri.encode(genre)}"
 
     /**
      * The details screen needs the Floppy *library* as well as the media type:
@@ -185,8 +195,10 @@ fun DisketarrNavHost(
         Routes.SETUP,
         Routes.DETAILS,
         Routes.LIST_DETAIL,
+        Routes.LIST_ADD,
         Routes.PERSON,
         Routes.STUDIO,
+        Routes.GENRE,
     )
     val showAddFab = currentRoute == Routes.SHOWS || currentRoute == Routes.MOVIES
 
@@ -368,7 +380,8 @@ fun DisketarrNavHost(
             composable(
                 Routes.LIST_DETAIL,
                 arguments = listOf(navArgument("listId") { type = NavType.StringType }),
-            ) {
+            ) { backStackEntry ->
+                val listId = backStackEntry.arguments?.getString("listId").orEmpty()
                 ListDetailScreen(
                     onBack = { navController.popBackStack() },
                     onOpenDetail = { result, library ->
@@ -383,6 +396,40 @@ fun DisketarrNavHost(
                         )
                     },
                     onDeleted = { navController.popBackStack() },
+                    onAddTitle = {
+                        navController.navigate(Routes.listAdd(listId)) { launchSingleTop = true }
+                    },
+                )
+            }
+
+            composable(
+                Routes.LIST_ADD,
+                arguments = listOf(navArgument("listId") { type = NavType.StringType }),
+            ) {
+                val addViewModel: ListAddViewModel = hiltViewModel()
+                val addState by addViewModel.uiState.collectAsStateWithLifecycle()
+                SearchScreen(
+                    title = "Add to list",
+                    onBack = { navController.popBackStack() },
+                    onResultClick = { result, library ->
+                        navController.navigate(
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                                result.seasonNumber,
+                            ),
+                        )
+                    },
+                    listAdd = ListAddSearchUi(
+                        listName = addState.listName,
+                        addingKeys = addState.adding,
+                        addedKeys = addState.added,
+                        message = addState.message ?: addState.listError,
+                        messageIsError = addState.messageIsError || addState.listError != null,
+                        onAdd = addViewModel::addItem,
+                    ),
                 )
             }
 
@@ -435,6 +482,11 @@ fun DisketarrNavHost(
                             navController.navigate(Routes.studio(studioSource, studioId))
                         }
                     },
+                    onOpenGenre = { genre ->
+                        if (genre.isNotBlank()) {
+                            navController.navigate(Routes.genre(genre))
+                        }
+                    },
                 )
             }
 
@@ -467,6 +519,27 @@ fun DisketarrNavHost(
                     onOpenDetail = { source, mediaType, mediaId ->
                         navController.navigate(
                             Routes.details(source, mediaType, mediaId),
+                        )
+                    },
+                )
+            }
+
+            composable(
+                Routes.GENRE,
+                arguments = listOf(
+                    navArgument("genre") { type = NavType.StringType },
+                ),
+            ) {
+                GenreScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDetail = { result, library ->
+                        navController.navigate(
+                            Routes.details(
+                                result.source,
+                                result.mediaType,
+                                result.mediaId,
+                                library,
+                            ),
                         )
                     },
                 )

@@ -14,15 +14,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.LiveTv
@@ -63,11 +65,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import io.github.catadoxy.disketarr.data.model.LibraryType
+import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.Pagination
 import io.github.catadoxy.disketarr.data.model.SearchResult
-import io.github.catadoxy.disketarr.ui.components.LayoutToggle
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
+import io.github.catadoxy.disketarr.data.model.TitleLayout
+import io.github.catadoxy.disketarr.data.model.listAddKey
+import io.github.catadoxy.disketarr.ui.components.DisplayOptionsMenu
 import io.github.catadoxy.disketarr.ui.components.SwipeableTabPager
+import io.github.catadoxy.disketarr.ui.components.TitleGridCard
 import io.github.catadoxy.disketarr.ui.components.UnderlineTabRow
+import io.github.catadoxy.disketarr.ui.components.titleGridCells
 import io.github.catadoxy.disketarr.viewmodel.SearchUiState
 import io.github.catadoxy.disketarr.viewmodel.SearchViewModel
 import io.github.catadoxy.disketarr.viewmodel.normalizeMediaType
@@ -82,9 +90,26 @@ private data class MediaTypeOption(
     val icon: ImageVector,
 )
 
+/**
+ * Search mode used by a list's "Add title" action. Tapping the action on a
+ * result adds it straight to [listName]; tapping the result still opens its
+ * details. [onAdd] receives the library of the selected search tab.
+ */
+data class ListAddSearchUi(
+    val listName: String,
+    val addingKeys: Set<String> = emptySet(),
+    val addedKeys: Set<String> = emptySet(),
+    val message: String? = null,
+    val messageIsError: Boolean = false,
+    val onAdd: (SearchResult, String) -> Unit,
+)
+
 @Composable
 fun SearchScreen(
     onResultClick: (SearchResult, String) -> Unit,
+    title: String = "Search",
+    onBack: (() -> Unit)? = null,
+    listAdd: ListAddSearchUi? = null,
 ) {
     val viewModel: SearchViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,7 +134,9 @@ fun SearchScreen(
         MediaTypeOption("comic", "Comic", Icons.AutoMirrored.Filled.MenuBook),
     ).filter { selectedCategories.contains(normalizeMediaType(it.key)) }
     var selectedType by remember { mutableStateOf("movie") }
-    var gridLayout by remember { mutableStateOf(true) }
+    val settingsStore = viewModel.settingsStore
+    var layout by remember { mutableStateOf(settingsStore.searchTitleLayout) }
+    var columns by remember { mutableStateOf(settingsStore.searchTitleColumns) }
 
     /**
      * The Floppy library a result is tracked in.
@@ -137,12 +164,19 @@ fun SearchScreen(
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "Search",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         Surface(
             tonalElevation = 2.dp,
@@ -194,12 +228,22 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            LayoutToggle(
-                grid = gridLayout,
-                onGridChange = { gridLayout = it },
+            DisplayOptionsMenu(
+                layout = layout,
+                columns = columns,
+                onLayoutChange = {
+                    layout = it
+                    settingsStore.searchTitleLayout = it
+                },
+                onColumnsChange = {
+                    columns = it
+                    settingsStore.searchTitleColumns = it
+                },
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
+
+        listAdd?.let { ListAddBanner(it) }
 
         SwipeableTabPager(
             pageCount = mediaTypes.size,
@@ -279,9 +323,9 @@ fun SearchScreen(
                 val response = state.response
                 if (response.results.isEmpty()) {
                     EmptySearchState("No results found. Try different keywords.")
-                } else if (gridLayout) {
+                } else if (layout == TitleLayout.GRID) {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
+                        columns = titleGridCells(columns),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -294,7 +338,18 @@ fun SearchScreen(
                         }
 
                         items(response.results) { result ->
-                            SearchResultGridCard(result, onClick = { onResultClick(result, searchLibrary) })
+                            val addKey = result.listAddKey()
+                            TitleGridCard(
+                                image = result.image,
+                                title = result.title ?: "Unknown Title",
+                                watched = result.status == MediaStatus.COMPLETED,
+                                onClick = { onResultClick(result, searchLibrary) },
+                                onAdd = listAdd?.let { ui ->
+                                    { ui.onAdd(result, searchLibrary) }
+                                },
+                                adding = listAdd?.addingKeys?.contains(addKey) == true,
+                                added = listAdd?.addedKeys?.contains(addKey) == true,
+                            )
                         }
 
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -317,7 +372,16 @@ fun SearchScreen(
                         }
 
                         items(response.results) { result ->
-                            SearchResultRow(result, onClick = { onResultClick(result, searchLibrary) })
+                            val addKey = result.listAddKey()
+                            SearchResultRow(
+                                result = result,
+                                onClick = { onResultClick(result, searchLibrary) },
+                                onAdd = listAdd?.let { ui ->
+                                    { ui.onAdd(result, searchLibrary) }
+                                },
+                                adding = listAdd?.addingKeys?.contains(addKey) == true,
+                                added = listAdd?.addedKeys?.contains(addKey) == true,
+                            )
                         }
 
                         item {
@@ -333,6 +397,48 @@ fun SearchScreen(
             }
         }
             }
+        }
+    }
+}
+
+@Composable
+private fun ListAddBanner(ui: ListAddSearchUi) {
+    val target = ui.listName.takeIf { it.isNotBlank() } ?: "this list"
+    val isError = ui.messageIsError
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isError) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "Adding to $target",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isError) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+            )
+            Text(
+                text = ui.message ?: "Tap + on a result to add it. Tap the result itself to open it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+            )
         }
     }
 }
@@ -430,60 +536,13 @@ private fun EmptySearchState(message: String) {
 }
 
 @Composable
-private fun SearchResultGridCard(result: SearchResult, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(230.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = result.image,
-                contentDescription = result.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.05f),
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            ),
-                        ),
-                    ),
-            )
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = result.title ?: "Unknown Title",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                )
-                Text(
-                    text = result.mediaType.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
+private fun SearchResultRow(
+    result: SearchResult,
+    onClick: () -> Unit,
+    onAdd: (() -> Unit)? = null,
+    adding: Boolean = false,
+    added: Boolean = false,
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -526,19 +585,43 @@ private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
+            if (onAdd != null) {
+                when {
+                    adding -> CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+
+                    added -> Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Added to list",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+
+                    else -> IconButton(onClick = onAdd) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add to list",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.tertiary,
+                                ),
                             ),
+                            shape = RoundedCornerShape(50),
                         ),
-                        shape = RoundedCornerShape(50),
-                    ),
-            )
+                )
+            }
         }
     }
 }

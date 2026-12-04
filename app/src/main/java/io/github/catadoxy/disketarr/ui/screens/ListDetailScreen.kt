@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -19,7 +21,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,7 +35,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,14 +60,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.ListItemSort
+import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.SearchResult
 import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.ui.components.AppEmptyState
 import io.github.catadoxy.disketarr.ui.components.AppRetryableError
-import io.github.catadoxy.disketarr.ui.components.LayoutToggle
+import io.github.catadoxy.disketarr.ui.components.DisplayOptionsMenu
 import io.github.catadoxy.disketarr.ui.components.MediaRow
 import io.github.catadoxy.disketarr.ui.components.TitleGridCard
-import io.github.catadoxy.disketarr.ui.components.metaLine
+import io.github.catadoxy.disketarr.ui.components.titleGridCells
 import io.github.catadoxy.disketarr.viewmodel.ListDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,16 +78,19 @@ fun ListDetailScreen(
     onBack: () -> Unit,
     onOpenDetail: (SearchResult, String) -> Unit,
     onDeleted: () -> Unit,
+    onAddTitle: () -> Unit = {},
 ) {
     val viewModel: ListDetailViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sharing by viewModel.sharing.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val columns by viewModel.columns.collectAsStateWithLifecycle()
     val isGrid = layout == TitleLayout.GRID
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showSharing by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SearchResult?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -111,49 +125,101 @@ fun ListDetailScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            LayoutToggle(
-                grid = isGrid,
-                onGridChange = { grid ->
-                    viewModel.setLayout(if (grid) TitleLayout.GRID else TitleLayout.LIST)
-                },
-            )
-            if (state.list != null) {
-                Box {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "List actions")
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                    ) {
-                        if (state.list?.isSmart == false) {
-                            DropdownMenuItem(
-                                text = { Text("Edit list") },
-                                onClick = {
-                                    showMenu = false
-                                    showEdit = true
-                                },
-                            )
+            if (isEditing) {
+                TextButton(onClick = { isEditing = false }) {
+                    Text("Done")
+                }
+            } else {
+                DisplayOptionsMenu(
+                    layout = layout,
+                    columns = columns,
+                    onLayoutChange = viewModel::setLayout,
+                    onColumnsChange = viewModel::setColumns,
+                )
+                if (state.list != null) {
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "List actions")
                         }
-                        DropdownMenuItem(
-                            text = { Text("Manage sharing") },
-                            onClick = {
-                                showMenu = false
-                                showSharing = true
-                                viewModel.openSharing()
-                            },
-                        )
-                        if (state.list?.isSmart == false) {
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                        ) {
+                            if (state.list?.isSmart == false) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit list") },
+                                    onClick = {
+                                        showMenu = false
+                                        showEdit = true
+                                    },
+                                )
+                                if (state.total > 0) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit list titles") },
+                                        onClick = {
+                                            showMenu = false
+                                            isEditing = true
+                                        },
+                                    )
+                                }
+                            }
                             DropdownMenuItem(
-                                text = { Text("Delete list") },
+                                text = { Text("Manage sharing") },
                                 onClick = {
                                     showMenu = false
-                                    showDelete = true
+                                    showSharing = true
+                                    viewModel.openSharing()
                                 },
                             )
+                            if (state.list?.isSmart == false) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete list") },
+                                    onClick = {
+                                        showMenu = false
+                                        showDelete = true
+                                    },
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+
+        if (state.list != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = viewModel::onQueryChange,
+                    placeholder = { Text("Search this list") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.query.isNotBlank()) {
+                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                ListItemSortMenu(
+                    selected = state.sort,
+                    onSelect = viewModel::selectSort,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            if (state.loading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
             }
         }
 
@@ -178,7 +244,7 @@ fun ListDetailScreen(
                 val list = state.list ?: return@PullToRefreshBox
                 val itemSidePadding = if (isGrid) 0.dp else 16.dp
                 LazyVerticalGrid(
-                    columns = if (isGrid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1),
+                    columns = if (isGrid) titleGridCells(columns) else GridCells.Fixed(1),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = if (isGrid) {
                         PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
@@ -190,7 +256,7 @@ fun ListDetailScreen(
                     } else {
                         Arrangement.Top
                     },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         ListHeader(
@@ -214,6 +280,34 @@ fun ListDetailScreen(
                                 ),
                             )
                         }
+                    } else if (isEditing) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Tap the trash icon on a title to remove it from this list.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    horizontal = itemSidePadding,
+                                    vertical = 8.dp,
+                                ),
+                            )
+                        }
+                    }
+
+                    if (state.query.isNotBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "${state.total} ${
+                                    if (state.total == 1) "match" else "matches"
+                                } for \"${state.query}\"",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    horizontal = itemSidePadding,
+                                    vertical = 8.dp,
+                                ),
+                            )
+                        }
                     }
 
                     if (state.items.isEmpty()) {
@@ -225,17 +319,22 @@ fun ListDetailScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AppEmptyState(
-                                    if (list.isSmart) {
-                                        "No titles match this smart list's rules."
-                                    } else {
-                                        "No items in this list yet."
+                                    when {
+                                        state.query.isNotBlank() ->
+                                            "No titles match that search."
+                                        list.isSmart ->
+                                            "No titles match this smart list's rules."
+                                        else -> "No items in this list yet."
                                     },
                                 )
                                 Text(
-                                    text = if (list.isSmart) {
-                                        "Adjust the rules in Floppy to change what it shows."
-                                    } else {
-                                        "Open a title and use its Lists button to add it."
+                                    text = when {
+                                        state.query.isNotBlank() ->
+                                            "Try a different search or clear it."
+                                        list.isSmart ->
+                                            "Adjust the rules in Floppy to change what it shows."
+                                        else ->
+                                            "Tap Add title to search for a title to add."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -247,16 +346,16 @@ fun ListDetailScreen(
                             val openItem = {
                                 onOpenDetail(item, item.libraryMediaType.orEmpty())
                             }
-                            val removeItem: (() -> Unit)? = if (list.isSmart) {
-                                null
-                            } else {
+                            val removeItem: (() -> Unit)? = if (isEditing && !list.isSmart) {
                                 { removeTarget = item }
+                            } else {
+                                null
                             }
                             if (isGrid) {
                                 TitleGridCard(
                                     image = item.image,
                                     title = item.title ?: "Untitled",
-                                    subtitle = metaLine(item),
+                                    watched = item.status == MediaStatus.COMPLETED,
                                     onClick = openItem,
                                     onRemove = removeItem,
                                 )
@@ -280,6 +379,31 @@ fun ListDetailScreen(
                                     .padding(horizontal = itemSidePadding, vertical = 12.dp),
                             ) {
                                 Text(if (state.loadingMore) "Loading..." else "Load more")
+                            }
+                        }
+                    }
+
+                    if (!list.isSmart && !isEditing && state.query.isBlank()) {
+                        if (isGrid) {
+                            item {
+                                AddTitleCard(onClick = onAddTitle)
+                            }
+                        } else {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Button(
+                                    onClick = onAddTitle,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = itemSidePadding, vertical = 12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add title")
+                                }
                             }
                         }
                     }
@@ -362,6 +486,58 @@ fun ListDetailScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ListItemSortMenu(
+    selected: ListItemSort,
+    onSelect: (ListItemSort) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Sort,
+                contentDescription = "Sort list titles",
+                tint = if (selected == ListItemSort.CUSTOM) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+        ) {
+            Text(
+                text = "SORT BY",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp),
+            )
+            ListItemSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    trailingIcon = {
+                        if (option == selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -452,6 +628,37 @@ private fun ListHeader(
                     modifier = Modifier.padding(12.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AddTitleCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.56f),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Add a title to this list",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+            Text(
+                text = "Add title",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }

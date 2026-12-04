@@ -33,6 +33,7 @@ import retrofit2.http.Query
  * - GET /api/v1/media/{media_type}/{source}/{media_id}/
  * - POST /api/v1/media/{media_type}/
  * - PATCH /api/v1/media/{media_type}/{source}/{media_id}/history/{consumption_id}/
+ * - DELETE /api/v1/media/{media_type}/{source}/{media_id}/history/{consumption_id}/
  * - PUT /api/v1/media/{media_type}/{source}/{media_id}/lists/{list_id}/
  */
 interface DisketarrApiService {
@@ -97,9 +98,22 @@ interface DisketarrApiService {
         @Body request: ListUsernamesRequest,
     ): ListViewersResponse
 
+    /**
+     * Items of one list, with the endpoint's server-side search and sort.
+     *
+     * [search] matches the title. [sort] is a field and direction such as
+     * `title_asc` or `score_desc`; omit it for the list's saved **Custom**
+     * order (`date_added`, then item id). The server supports title, rating and
+     * the other media sort keys, but not progress/status for list items yet.
+     *
+     * Do not sort the merged pages client-side; the server order is the source
+     * of truth.
+     */
     @GET("api/v1/lists/{list_id}/items/")
     suspend fun getListItems(
         @Path("list_id") listId: String,
+        @Query("search") search: String? = null,
+        @Query("sort") sort: String? = null,
         @Query("limit") limit: Int? = 100,
         @Query("offset") offset: Int? = 0,
     ): Map<String, Any?>
@@ -337,6 +351,15 @@ interface DisketarrApiService {
         @Query("library_media_type") libraryMediaType: String? = null,
         @Body request: MediaUpdateRequest,
     ): TrackedMediaResponse
+
+    @DELETE("api/v1/media/{media_type}/{source}/{media_id}/history/{consumption_id}/")
+    suspend fun deleteMediaConsumption(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("consumption_id") consumptionId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): retrofit2.Response<Unit>
 
     @PUT("api/v1/media/{media_type}/{source}/{media_id}/lists/{list_id}/")
     suspend fun addMediaToList(

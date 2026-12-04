@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.catadoxy.disketarr.data.model.ListSort
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.TitleGridColumns
 import io.github.catadoxy.disketarr.data.model.TitleLayout
 import io.github.catadoxy.disketarr.data.network.BaseUrlNormalizer
 import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
@@ -193,6 +194,50 @@ class SettingsStore(context: Context) {
         get() = TitleLayout.fromStorage(prefs.getString(KEY_LIST_TITLE_LAYOUT, null))
         set(value) {
             prefs.edit().putString(KEY_LIST_TITLE_LAYOUT, value.name).apply()
+        }
+
+    var personTitleColumns: TitleGridColumns
+        get() = TitleGridColumns.fromStorage(prefs.getString(KEY_PERSON_TITLE_COLUMNS, null))
+        set(value) {
+            prefs.edit().putString(KEY_PERSON_TITLE_COLUMNS, value.name).apply()
+        }
+
+    var listTitleColumns: TitleGridColumns
+        get() = TitleGridColumns.fromStorage(prefs.getString(KEY_LIST_TITLE_COLUMNS, null))
+        set(value) {
+            prefs.edit().putString(KEY_LIST_TITLE_COLUMNS, value.name).apply()
+        }
+
+    /** How titles are laid out on the genre browse screen. */
+    var genreTitleLayout: TitleLayout
+        get() = TitleLayout.fromStorage(
+            prefs.getString(KEY_GENRE_TITLE_LAYOUT, null),
+            TitleLayout.GRID,
+        )
+        set(value) {
+            prefs.edit().putString(KEY_GENRE_TITLE_LAYOUT, value.name).apply()
+        }
+
+    var genreTitleColumns: TitleGridColumns
+        get() = TitleGridColumns.fromStorage(prefs.getString(KEY_GENRE_TITLE_COLUMNS, null))
+        set(value) {
+            prefs.edit().putString(KEY_GENRE_TITLE_COLUMNS, value.name).apply()
+        }
+
+    /** How search results are laid out. */
+    var searchTitleLayout: TitleLayout
+        get() = TitleLayout.fromStorage(
+            prefs.getString(KEY_SEARCH_TITLE_LAYOUT, null),
+            TitleLayout.GRID,
+        )
+        set(value) {
+            prefs.edit().putString(KEY_SEARCH_TITLE_LAYOUT, value.name).apply()
+        }
+
+    var searchTitleColumns: TitleGridColumns
+        get() = TitleGridColumns.fromStorage(prefs.getString(KEY_SEARCH_TITLE_COLUMNS, null))
+        set(value) {
+            prefs.edit().putString(KEY_SEARCH_TITLE_COLUMNS, value.name).apply()
         }
 
     /** The order the Lists screen asks Floppy for. */
@@ -396,6 +441,12 @@ class SettingsStore(context: Context) {
         private const val KEY_LIST_SORT = "list_sort"
         private const val KEY_PERSON_TITLE_LAYOUT = "person_title_layout"
         private const val KEY_LIST_TITLE_LAYOUT = "list_title_layout"
+        private const val KEY_PERSON_TITLE_COLUMNS = "person_title_columns"
+        private const val KEY_LIST_TITLE_COLUMNS = "list_title_columns"
+        private const val KEY_GENRE_TITLE_LAYOUT = "genre_title_layout"
+        private const val KEY_GENRE_TITLE_COLUMNS = "genre_title_columns"
+        private const val KEY_SEARCH_TITLE_LAYOUT = "search_title_layout"
+        private const val KEY_SEARCH_TITLE_COLUMNS = "search_title_columns"
         private const val KEY_SAVED_SERVERS = "saved_servers"
     }
 }
