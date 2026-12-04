@@ -13,6 +13,7 @@ import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.data.model.SeasonSummary
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
+import io.github.catadoxy.disketarr.data.model.TrackedMediaResponse
 import io.github.catadoxy.disketarr.data.model.isSafeToUntrack
 import io.github.catadoxy.disketarr.data.model.sortedForAppearsOn
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +22,10 @@ import io.github.catadoxy.disketarr.data.network.DisketarrApiService
 import io.github.catadoxy.disketarr.data.repository.DisketarrRepository
 import java.io.IOException
 import javax.inject.Inject
+import kotlin.math.round
+import org.json.JSONArray
+import org.json.JSONObject
+import retrofit2.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -203,7 +208,13 @@ fun buildTrackRequest(
     mediaId = mediaId,
     title = title,
     image = image,
-    imageUrl = image,
+    // Floppy's form validates image_url as a URL. Provider images are absolute
+    // URLs, but library/proxy images can be relative paths; sending one makes
+    // the whole track/rate request fail with a 400.
+    imageUrl = image?.takeIf {
+        it.startsWith("http://", ignoreCase = true) ||
+            it.startsWith("https://", ignoreCase = true)
+    },
     seasonNumber = seasonNumber,
     libraryMediaType = libraryMediaType,
     score = score,
@@ -229,6 +240,50 @@ fun buildMediaUpdateRequest(
     endDate = endDate,
     notes = notes,
 )
+
+/**
+ * Turn a failed media write into the server's own explanation when it sends
+ * one. Floppy returns `detail` plus optional field `errors`; showing just
+ * "HTTP 400" hides which field the server rejected.
+ */
+/** Floppy stores one decimal; slider floats often carry noise. */
+internal fun normalizedRatingScore(score: Double): Double = round(score * 10.0) / 10.0
+
+internal fun mediaWriteErrorMessage(action: String, error: Throwable): String {
+    val http = error as? HttpException
+        ?: return "$action failed: ${error.message ?: "unknown error"}"
+    val body = runCatching { http.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+    val json = runCatching { JSONObject(body) }.getOrNull()
+    val detail = json?.optString("detail").orEmpty().takeIf { it.isNotBlank() }
+    val errors = json?.opt("errors").asErrorMessage()
+    val message = listOfNotNull(detail, errors).joinToString(" — ")
+    return if (message.isNotBlank()) {
+        "$action failed: $message"
+    } else {
+        "$action failed: HTTP ${http.code()}"
+    }
+}
+
+private fun Any?.asErrorMessage(): String? = when (this) {
+    null -> null
+    is JSONObject -> keys().asSequence().mapNotNull { key ->
+        when (val value = opt(key)) {
+            is JSONArray -> (0 until value.length())
+                .joinToString("; ") { value.optString(it) }
+                .takeIf { it.isNotBlank() }
+                ?.let { "$key: $it" }
+
+            null -> null
+            else -> "$key: $value"
+        }
+    }.joinToString("; ").takeIf { it.isNotBlank() }
+
+    is JSONArray -> (0 until length())
+        .joinToString("; ") { optString(it) }
+        .takeIf { it.isNotBlank() }
+
+    else -> toString().takeIf { it.isNotBlank() }
+}
 
 /**
  * A track request for a **new** consumption.
@@ -1025,7 +1080,7 @@ class DetailsViewModel @Inject constructor(
                             progress = progress,
                         ),
                     )
-                    _actionMessage.value = "Marked watched${response.consumptionId?.let { " (#$it)" } ?: ""}"
+                    _actionMessage.value = "Marked watched."
                 } else {
                     val response = service.trackMedia(
                         mediaType = mediaType,
@@ -1036,7 +1091,7 @@ class DetailsViewModel @Inject constructor(
                             library = library,
                         ),
                     )
-                    _actionMessage.value = "Tracked${response.consumptionId?.let { " (#$it)" } ?: ""}"
+                    _actionMessage.value = "Tracked."
                 }
                 // A write changes the item and every list that contains it.
                 appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
@@ -1048,6 +1103,13 @@ class DetailsViewModel @Inject constructor(
     }
 
     fun rate(detail: MediaDetail, score: Double) {
+        // The slider is backed by a Float, so 8.5 can arrive as
+        // 8.500000953674316. Floppy stores one decimal; round before writing
+        // and showing it.
+        val cleanScore = normalizedRatingScore(score)
+        // The rating value in the card is the confirmation. A separate
+        // "Rated 5/10" banner just repeats it.
+        _actionMessage.value = null
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -1070,11 +1132,10 @@ class DetailsViewModel @Inject constructor(
                         mediaId = mediaId,
                         consumptionId = existing.consumptionId.toString(),
                         libraryMediaType = consumptionLibraryParam,
-                        request = buildMediaUpdateRequest(
-                            score = score,
-                            status = existing.status,
-                            progress = existing.progress,
-                        ),
+                        // A rating edit is a partial update: leave status and
+                        // progress alone. Echoing them back made an invalid or
+                        // stale value reject the whole score with a 400.
+                        request = buildMediaUpdateRequest(score = cleanScore),
                     )
                 } else {
                     service.trackMedia(
@@ -1085,7 +1146,7 @@ class DetailsViewModel @Inject constructor(
                             mediaId = mediaId,
                             title = detail.title,
                             image = detail.image,
-                            score = score,
+                            score = cleanScore,
                             status = MediaStatus.IN_PROGRESS,
                             // Rating is not watching: track it on the watchlist with
                             // nothing consumed rather than at max progress.
@@ -1094,13 +1155,71 @@ class DetailsViewModel @Inject constructor(
                         ),
                     )
                 }
-                _actionMessage.value = "Rated ${score} (${response.consumptionId ?: "saved"})"
+                applyRatingToDetail(detail, response, cleanScore)
                 appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
             } catch (e: Exception) {
-                _actionMessage.value = "Rate failed: ${e.message ?: "unknown error"}"
+                _actionMessage.value = mediaWriteErrorMessage("Rate", e)
             }
         }
+    }
+
+    /**
+     * Fold a successful rating into the screen's detail state.
+     *
+     * Rating an untracked title creates its first consumption; without this the
+     * rating value changed but the rest of the screen still showed "Track".
+     */
+    private fun applyRatingToDetail(
+        detail: MediaDetail,
+        response: TrackedMediaResponse,
+        score: Double,
+    ) {
+        val state = _uiState.value as? DetailsUiState.Success ?: return
+        if (state.detail.mediaId != detail.mediaId || state.detail.source != detail.source) return
+        val scored = response.score ?: score
+        val existing = state.detail.consumptions.orEmpty()
+        val consumptionId = response.consumptionId ?: existing.firstOrNull()?.consumptionId ?: 0
+        val updated = if (existing.isEmpty()) {
+            listOf(
+                Consumption(
+                    consumptionId = consumptionId,
+                    score = scored,
+                    scoredAt = response.scoredAt,
+                    progress = response.progress,
+                    progressedAt = response.progressedAt,
+                    status = response.status,
+                    startDate = response.startDate,
+                    endDate = response.endDate,
+                    notes = response.notes,
+                ),
+            )
+        } else {
+            existing.map { entry ->
+                if (entry.consumptionId == consumptionId ||
+                    (consumptionId == 0 && entry === existing.first())
+                ) {
+                    entry.copy(
+                        score = scored,
+                        scoredAt = response.scoredAt ?: entry.scoredAt,
+                        progress = response.progress ?: entry.progress,
+                        progressedAt = response.progressedAt ?: entry.progressedAt,
+                        status = response.status ?: entry.status,
+                        startDate = response.startDate ?: entry.startDate,
+                        endDate = response.endDate ?: entry.endDate,
+                        notes = response.notes ?: entry.notes,
+                    )
+                } else {
+                    entry
+                }
+            }
+        }
+        _uiState.value = state.copy(
+            detail = state.detail.copy(
+                consumptions = updated,
+                tracked = true,
+            ),
+        )
     }
 
     fun addToTracker(detail: MediaDetail) {

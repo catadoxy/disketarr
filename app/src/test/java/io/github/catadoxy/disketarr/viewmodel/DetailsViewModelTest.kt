@@ -86,6 +86,24 @@ class DetailsViewModelTest {
         assertEquals("movie", request.libraryMediaType)
         assertEquals(8.5, request.score ?: 0.0, 0.0)
         assertEquals(2, (request.status as? Number)?.toInt())
+        assertEquals("https://example.com/poster.jpg", request.imageUrl)
+    }
+
+    @Test
+    fun buildTrackRequest_does_not_send_a_relative_image_as_image_url() {
+        // Floppy's form rejects a relative path in `image_url` and fails the
+        // whole request, which used to surface as a bare HTTP 400 on rate.
+        val request = buildTrackRequest(
+            mediaType = "movie",
+            source = "tmdb",
+            mediaId = "123",
+            image = "/api/v1/image/poster.jpg",
+            status = MediaStatus.IN_PROGRESS,
+            progress = 0.0,
+        )
+
+        assertNull(request.imageUrl)
+        assertEquals("/api/v1/image/poster.jpg", request.image)
     }
 
     @Test
@@ -156,5 +174,12 @@ class DetailsViewModelTest {
     fun a_show_keeps_its_requested_library() {
         assertEquals(LibraryType.ANIME, preferredLibraryFor("tv", LibraryType.ANIME))
         assertEquals(LibraryType.TV, preferredLibraryFor("tv", ""))
+    }
+
+    @Test
+    fun slider_float_noise_is_rounded_to_one_decimal() {
+        assertEquals(8.5, normalizedRatingScore(8.500000953674316), 0.0)
+        assertEquals(0.0, normalizedRatingScore(0.049), 0.0)
+        assertEquals(10.0, normalizedRatingScore(9.96), 0.0)
     }
 }

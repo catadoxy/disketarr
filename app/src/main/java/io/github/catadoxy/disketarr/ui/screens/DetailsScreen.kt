@@ -10,11 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,9 +36,9 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,7 +46,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Slider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +66,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -683,7 +683,7 @@ internal fun detailRatings(detail: MediaDetail): List<DetailRating> {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RatingsSection(detail: MediaDetail, viewModel: DetailsViewModel) {
     val ratings = remember(
@@ -713,18 +713,38 @@ private fun RatingsSection(detail: MediaDetail, viewModel: DetailsViewModel) {
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (ratings.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            if (ratings.isEmpty()) {
+                PersonalRating(
+                    detail = detail,
+                    viewModel = viewModel,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    ratings.forEach { rating ->
-                        RatingValue(rating)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ratings.forEach { rating ->
+                            RatingValue(rating)
+                        }
                     }
+                    VerticalDivider(
+                        modifier = Modifier.fillMaxHeight(),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    PersonalRating(
+                        detail = detail,
+                        viewModel = viewModel,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            PersonalRating(detail = detail, viewModel = viewModel)
         }
     }
 }
@@ -758,7 +778,11 @@ private fun RatingValue(rating: DetailRating) {
 }
 
 @Composable
-private fun PersonalRating(detail: MediaDetail, viewModel: DetailsViewModel) {
+private fun PersonalRating(
+    detail: MediaDetail,
+    viewModel: DetailsViewModel,
+    modifier: Modifier = Modifier,
+) {
     // Only the user's own score belongs here. `detail.score` is the source score
     // and using it as the starting point made an unrated title look rated.
     val userScore = detail.consumptions?.firstOrNull()?.score
@@ -771,11 +795,15 @@ private fun PersonalRating(detail: MediaDetail, viewModel: DetailsViewModel) {
     var ratingExpanded by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { ratingExpanded = !ratingExpanded }
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -795,18 +823,12 @@ private fun PersonalRating(detail: MediaDetail, viewModel: DetailsViewModel) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            OutlinedButton(
-                onClick = { ratingExpanded = !ratingExpanded },
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(if (hasScore) "Edit" else "Rate")
-            }
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = if (hasScore) "Edit rating" else "Rate this title",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
 
         if (ratingExpanded) {

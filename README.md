@@ -132,7 +132,9 @@ results.
 The Overview tab starts with the backdrop and a single title block. Status,
 runtime, seasons/episodes and the director sit below it. The source score and
 IMDb score share one **Ratings** card with your own rating, so the same number
-is never shown twice under different names. The title bar stays out of the way
+is never shown twice under different names. Source ratings are on the left and
+**Your rating** is on the right; tap the value or its pencil to open the slider.
+Rating an untracked title adds it to the library. The title bar stays out of the way
 until the title block scrolls past, then shows a compact title; the back button
 is always available. A trailer button is not shown because Floppy's detail
 payload does not include trailer data.
