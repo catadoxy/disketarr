@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -63,13 +66,18 @@ import io.github.catadoxy.disketarr.ui.components.AppScreenHeader
 import io.github.catadoxy.disketarr.ui.components.MediaRow
 import io.github.catadoxy.disketarr.ui.components.SwipeableTabPager
 import io.github.catadoxy.disketarr.ui.components.UnderlineTabRow
+import io.github.catadoxy.disketarr.viewmodel.BrowseDateGroup
 import io.github.catadoxy.disketarr.viewmodel.BrowseFilter
 import io.github.catadoxy.disketarr.viewmodel.BrowseTab
 import io.github.catadoxy.disketarr.viewmodel.BrowseUiState
 import io.github.catadoxy.disketarr.viewmodel.BrowseViewModel
 import io.github.catadoxy.disketarr.viewmodel.FILTERABLE_TABS
+import io.github.catadoxy.disketarr.viewmodel.HistoryDateFilter
 import io.github.catadoxy.disketarr.viewmodel.MOVIE_HISTORY_DEFAULT_STATUS
 import io.github.catadoxy.disketarr.viewmodel.MOVIE_HISTORY_STATUS_OPTIONS
+import io.github.catadoxy.disketarr.viewmodel.UpcomingMonthFilter
+import io.github.catadoxy.disketarr.viewmodel.groupWatchedByDate
+import java.time.LocalDate
 
 /** Sort options Disketarr's media list accepts. */
 private val SORT_OPTIONS = listOf(
@@ -83,6 +91,9 @@ private val SORT_OPTIONS = listOf(
     "next_episode_air_date" to "Next episode",
     "release_date" to "Release date",
 )
+
+/** Narrow enough to leave the list behind it visible on a phone. */
+private val FILTER_MENU_WIDTH = 240.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,8 +119,9 @@ fun BrowseScreen(
             IconButton(onClick = onOpenSearch) {
                 Icon(Icons.Default.Search, contentDescription = "Search for something to add")
             }
-            // Discover is curated and History has its own endpoint, so neither
-            // takes the media-list filters.
+            // Discover is curated and takes no filters. The media-list tabs use
+            // the general filter menu; History and Upcoming have their own
+            // endpoint-specific filters.
             if (uiState.tab in FILTERABLE_TABS) {
                 FilterMenu(
                     filter = filter,
@@ -117,11 +129,36 @@ fun BrowseScreen(
                     onApply = viewModel::applyFilter,
                 )
             }
-            if (uiState.tab == BrowseTab.HISTORY && viewModel.mediaType == "movie") {
-                HistoryStatusMenu(
-                    selected = uiState.historyStatus,
-                    onSelect = viewModel::selectHistoryStatus,
-                )
+            when {
+                uiState.tab == BrowseTab.HISTORY && viewModel.mediaType == "movie" ->
+                    ChoiceFilterMenu(
+                        title = "History status",
+                        contentDescription = "History filters",
+                        options = MOVIE_HISTORY_STATUS_OPTIONS,
+                        selected = uiState.historyStatus,
+                        active = uiState.historyStatus != MOVIE_HISTORY_DEFAULT_STATUS,
+                        onSelect = viewModel::selectHistoryStatus,
+                    )
+
+                uiState.tab == BrowseTab.HISTORY ->
+                    ChoiceFilterMenu(
+                        title = "Watched",
+                        contentDescription = "History filters",
+                        options = HistoryDateFilter.entries.map { it to it.label },
+                        selected = uiState.historyDateFilter,
+                        active = uiState.historyDateFilter != HistoryDateFilter.ALL,
+                        onSelect = viewModel::selectHistoryDateFilter,
+                    )
+
+                uiState.tab == BrowseTab.UPCOMING ->
+                    ChoiceFilterMenu(
+                        title = "Air dates",
+                        contentDescription = "Upcoming filters",
+                        options = UpcomingMonthFilter.entries.map { it to it.label },
+                        selected = uiState.upcomingMonthFilter,
+                        active = uiState.upcomingMonthFilter != UpcomingMonthFilter.THIS_AND_NEXT,
+                        onSelect = viewModel::selectUpcomingMonthFilter,
+                    )
             }
         }
 
@@ -182,32 +219,152 @@ private fun BrowsePage(
         tab == BrowseTab.DISCOVER -> DiscoverRails(state.rails, onOpenDetail, mediaType)
 
         state.items.isEmpty() ->
-            RefreshableEmpty(emptyMessage(tab, mediaType, state.historyStatus))
+            RefreshableEmpty(
+                emptyMessage(
+                    tab = tab,
+                    mediaType = mediaType,
+                    historyStatus = state.historyStatus,
+                    historyDateFilter = state.historyDateFilter,
+                    upcomingMonthFilter = state.upcomingMonthFilter,
+                ),
+            )
 
-        else -> LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 32.dp),
-        ) {
-            // History is one row per play, so the same show can appear many
-            // times. Keying by source/type/id alone collides and crashes the
-            // list, so include the position.
-            itemsIndexed(state.items) { _, item ->
-                MediaRow(item = item, onClick = { onOpenDetail(item, item.libraryMediaType ?: mediaType) })
+        else -> {
+            // History and Upcoming are diaries: the same date grouping makes
+            // them readable and lets a long day's entries be folded away.
+            val showDateHeaders = tab == BrowseTab.HISTORY || tab == BrowseTab.UPCOMING
+            val today = LocalDate.now()
+            val dateGroups = remember(state.items, today, showDateHeaders) {
+                if (showDateHeaders) groupWatchedByDate(state.items, today) else emptyList()
             }
-            if (state.canLoadMore) {
-                item {
-                    Button(
-                        onClick = onLoadMore,
-                        enabled = !state.loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    ) {
-                        Text(if (state.loading) "Loading…" else "See more")
+            val hasDateHeaders = dateGroups.any { it.date != null }
+            var collapsedDates by remember(tab) { mutableStateOf(emptySet<String>()) }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp),
+            ) {
+                if (hasDateHeaders) {
+                    datedMediaRows(
+                        groups = dateGroups,
+                        collapsed = collapsedDates,
+                        onToggle = { key ->
+                            collapsedDates = if (key in collapsedDates) {
+                                collapsedDates - key
+                            } else {
+                                collapsedDates + key
+                            }
+                        },
+                        onOpenDetail = onOpenDetail,
+                        fallbackLibrary = mediaType,
+                    )
+                } else {
+                    // History is one row per play, so the same show can appear
+                    // many times. Keying by source/type/id alone collides and
+                    // crashes the list, so include the position.
+                    itemsIndexed(state.items) { _, item ->
+                        MediaRow(item = item, onClick = { onOpenDetail(item, item.libraryMediaType ?: mediaType) })
+                    }
+                }
+                if (state.canLoadMore) {
+                    item {
+                        Button(
+                            onClick = onLoadMore,
+                            enabled = !state.loading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                        ) {
+                            Text(if (state.loading) "Loading…" else "See more")
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Renders date groups with a collapsible header per day. Keys combine the date
+ * with the row identity and its position within the day: a history page can
+ * contain the same show several times on the same date.
+ */
+private fun LazyListScope.datedMediaRows(
+    groups: List<BrowseDateGroup>,
+    collapsed: Set<String>,
+    onToggle: (String) -> Unit,
+    onOpenDetail: (SearchResult, String) -> Unit,
+    fallbackLibrary: String,
+) {
+    groups.forEach { group ->
+        val isCollapsed = group.key in collapsed
+        item(key = "date-${group.key}") {
+            DateHeader(
+                group = group,
+                collapsed = isCollapsed,
+                onToggle = { onToggle(group.key) },
+            )
+        }
+        if (!isCollapsed) {
+            itemsIndexed(
+                items = group.items,
+                key = { index, item ->
+                    "row-${group.key}|${item.source}|${item.mediaType}|${item.mediaId}|" +
+                        "${item.nextEpisode?.seasonNumber ?: -1}|" +
+                        "${item.nextEpisode?.episodeNumber ?: -1}|$index"
+                },
+            ) { _, item ->
+                MediaRow(
+                    item = item,
+                    onClick = { onOpenDetail(item, item.libraryMediaType ?: fallbackLibrary) },
+                )
+            }
+        }
+    }
+}
+
+/** A tappable day heading; the chevron points down while the day is open. */
+@Composable
+private fun DateHeader(
+    group: BrowseDateGroup,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = group.label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = group.items.size.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Icon(
+            imageVector = if (collapsed) {
+                Icons.AutoMirrored.Filled.KeyboardArrowRight
+            } else {
+                Icons.Default.KeyboardArrowDown
+            },
+            contentDescription = if (collapsed) {
+                "Expand ${group.label}"
+            } else {
+                "Collapse ${group.label}"
+            },
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -237,6 +394,8 @@ private fun emptyMessage(
     tab: BrowseTab,
     mediaType: String,
     historyStatus: String?,
+    historyDateFilter: HistoryDateFilter,
+    upcomingMonthFilter: UpcomingMonthFilter,
 ): String = when (tab) {
     BrowseTab.IN_PROGRESS -> "Nothing in progress right now."
     BrowseTab.HISTORY -> if (mediaType == "movie") {
@@ -245,10 +404,16 @@ private fun emptyMessage(
         } else {
             "No movies with that status."
         }
+    } else if (historyDateFilter != HistoryDateFilter.ALL) {
+        "No history in this date range."
     } else {
         "No history yet."
     }
-    BrowseTab.UPCOMING -> "Nothing upcoming."
+    BrowseTab.UPCOMING -> if (upcomingMonthFilter != UpcomingMonthFilter.THIS_AND_NEXT) {
+        "Nothing upcoming in that month."
+    } else {
+        "Nothing upcoming."
+    }
     BrowseTab.WATCHED -> "Nothing watched yet."
     BrowseTab.PLANNED -> "Nothing planned yet."
     BrowseTab.DISCOVER -> "Nothing to discover right now."
@@ -328,11 +493,15 @@ private fun PosterCard(item: SearchResult, onClick: () -> Unit) {
     }
 }
 
-/** Status filter for the movie History tab, which is a tracked-library list. */
+/** Status/date filter over one native [DropdownMenu]. */
 @Composable
-private fun HistoryStatusMenu(
-    selected: String?,
-    onSelect: (String?) -> Unit,
+private fun <T> ChoiceFilterMenu(
+    title: String,
+    contentDescription: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    active: Boolean,
+    onSelect: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
 
@@ -340,8 +509,8 @@ private fun HistoryStatusMenu(
         IconButton(onClick = { open = true }) {
             Icon(
                 imageVector = Icons.Default.FilterList,
-                contentDescription = "History status",
-                tint = if (selected != MOVIE_HISTORY_DEFAULT_STATUS) {
+                contentDescription = contentDescription,
+                tint = if (active) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -351,10 +520,10 @@ private fun HistoryStatusMenu(
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.width(260.dp),
+            modifier = Modifier.width(FILTER_MENU_WIDTH),
         ) {
-            MenuLabel("History status")
-            MOVIE_HISTORY_STATUS_OPTIONS.forEach { (value, label) ->
+            MenuLabel(title)
+            options.forEach { (value, label) ->
                 MenuOption(label, selected == value) {
                     open = false
                     onSelect(value)
@@ -394,7 +563,7 @@ private fun FilterMenu(
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.width(300.dp),
+            modifier = Modifier.width(FILTER_MENU_WIDTH),
         ) {
             // Split over two panes so the dropdown stays short, and every option
             // applies as soon as it is tapped - there is no Apply button to reach.
@@ -680,7 +849,7 @@ private fun MenuLabel(text: String) {
 @Composable
 private fun MenuOption(text: String, selected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(text) },
+        text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
         trailingIcon = {
             if (selected) {
                 Icon(

@@ -36,8 +36,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.Button
@@ -493,6 +493,9 @@ private fun OverviewTab(
                     if (isShowMediaType(detail.mediaType)) {
                         SeriesReminderAction(detail = detail, viewModel = viewModel)
                     }
+                    if (detail.isWatchedTitle()) {
+                        WatchedBadge()
+                    }
                 }
             }
 
@@ -554,13 +557,30 @@ private fun OverviewTab(
 
 @Composable
 private fun SeriesReminderAction(detail: MediaDetail, viewModel: DetailsViewModel) {
-    val enabled = viewModel.isSeriesReminderEnabled(detail)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    var enabled by remember(detail.id, detail.mediaId) {
+        mutableStateOf(viewModel.isSeriesReminderEnabled(detail))
+    }
+    Surface(
+        onClick = {
+            viewModel.toggleSeriesReminder(detail)
+            enabled = !enabled
+        },
+        shape = RoundedCornerShape(50),
+        color = if (enabled) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        contentColor = if (enabled) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
     ) {
-        IconButton(
-            onClick = { viewModel.toggleSeriesReminder(detail) },
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = if (enabled) {
@@ -568,26 +588,45 @@ private fun SeriesReminderAction(detail: MediaDetail, viewModel: DetailsViewMode
                 } else {
                     Icons.Outlined.NotificationsNone
                 },
-                contentDescription = "Series reminders",
-                tint = if (enabled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(18.dp),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = if (enabled) "Reminders On" else "Remind me",
+                style = MaterialTheme.typography.labelMedium,
             )
         }
-        Text(
-            text = if (enabled) "Reminders on" else "Remind me",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
     }
 }
+
+@Composable
+private fun WatchedBadge() {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = "Watched",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+private fun MediaDetail.isWatchedTitle(): Boolean =
+    consumptions.orEmpty().any { it.status == MediaStatus.COMPLETED }
 
 /** The compact facts that are not part of the poster/title block. */
 @Composable
@@ -823,12 +862,24 @@ private fun PersonalRating(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = if (hasScore) "Edit rating" else "Rate this title",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
+            TextButton(
+                onClick = { ratingExpanded = !ratingExpanded },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = when {
+                        ratingExpanded -> "Close"
+                        hasScore -> "Edit"
+                        else -> "Rate"
+                    },
+                )
+            }
         }
 
         if (ratingExpanded) {

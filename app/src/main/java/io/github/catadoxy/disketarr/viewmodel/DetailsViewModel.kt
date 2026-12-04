@@ -293,6 +293,29 @@ private fun Any?.asErrorMessage(): String? = when (this) {
  * title as soon as it was added or marked watched. A rating is only sent when
  * the user actually picks one.
  */
+/**
+ * A rating for a title that is not tracked yet.
+ *
+ * An explicit empty status creates Floppy's statusless rating-only entry.
+ * Omitting status would make the new entry Planning; using In Progress made
+ * rating look like starting the title. Progress stays at zero either way.
+ */
+internal fun buildRatingRequest(
+    detail: MediaDetail,
+    score: Double,
+    library: String,
+): TrackMediaRequest = buildTrackRequest(
+    mediaType = detail.mediaType,
+    source = detail.source.orEmpty(),
+    mediaId = detail.mediaId ?: detail.id?.toString().orEmpty(),
+    title = detail.title,
+    image = detail.image,
+    score = score,
+    status = "",
+    progress = 0.0,
+    libraryMediaType = library,
+)
+
 internal fun buildNewConsumptionRequest(
     detail: MediaDetail,
     status: Any,
@@ -1067,8 +1090,8 @@ class DetailsViewModel @Inject constructor(
                 val progress = (detail.maxProgress?.toDouble() ?: 100.0).coerceIn(0.0, 100.0)
                 val existing = detail.consumptions?.firstOrNull()
 
-                if (existing != null) {
-                    val response = service.updateMediaConsumption(
+                val response = if (existing != null) {
+                    service.updateMediaConsumption(
                         mediaType = mediaType,
                         source = source,
                         mediaId = mediaId,
@@ -1080,9 +1103,8 @@ class DetailsViewModel @Inject constructor(
                             progress = progress,
                         ),
                     )
-                    _actionMessage.value = "Marked watched."
                 } else {
-                    val response = service.trackMedia(
+                    service.trackMedia(
                         mediaType = mediaType,
                         request = buildNewConsumptionRequest(
                             detail = detail,
@@ -1091,8 +1113,9 @@ class DetailsViewModel @Inject constructor(
                             library = library,
                         ),
                     )
-                    _actionMessage.value = "Tracked."
                 }
+                applyTrackedResponse(detail, response)
+                _actionMessage.value = "Marked watched."
                 // A write changes the item and every list that contains it.
                 appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
@@ -1140,22 +1163,10 @@ class DetailsViewModel @Inject constructor(
                 } else {
                     service.trackMedia(
                         mediaType = mediaType,
-                        request = buildTrackRequest(
-                            mediaType = mediaType,
-                            source = source,
-                            mediaId = mediaId,
-                            title = detail.title,
-                            image = detail.image,
-                            score = cleanScore,
-                            status = MediaStatus.IN_PROGRESS,
-                            // Rating is not watching: track it on the watchlist with
-                            // nothing consumed rather than at max progress.
-                            progress = 0.0,
-                            libraryMediaType = library,
-                        ),
+                        request = buildRatingRequest(detail, cleanScore, library),
                     )
                 }
-                applyRatingToDetail(detail, response, cleanScore)
+                applyTrackedResponse(detail, response, cleanScore)
                 appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
             } catch (e: Exception) {
@@ -1165,26 +1176,25 @@ class DetailsViewModel @Inject constructor(
     }
 
     /**
-     * Fold a successful rating into the screen's detail state.
+     * Fold a successful track/history write into the screen's detail state.
      *
-     * Rating an untracked title creates its first consumption; without this the
-     * rating value changed but the rest of the screen still showed "Track".
+     * Without this the rating or watched state changed on the server but the
+     * page still showed "Track" and no History tab until a manual refresh.
      */
-    private fun applyRatingToDetail(
+    private fun applyTrackedResponse(
         detail: MediaDetail,
         response: TrackedMediaResponse,
-        score: Double,
+        fallbackScore: Double? = null,
     ) {
         val state = _uiState.value as? DetailsUiState.Success ?: return
         if (state.detail.mediaId != detail.mediaId || state.detail.source != detail.source) return
-        val scored = response.score ?: score
         val existing = state.detail.consumptions.orEmpty()
         val consumptionId = response.consumptionId ?: existing.firstOrNull()?.consumptionId ?: 0
         val updated = if (existing.isEmpty()) {
             listOf(
                 Consumption(
                     consumptionId = consumptionId,
-                    score = scored,
+                    score = response.score ?: fallbackScore,
                     scoredAt = response.scoredAt,
                     progress = response.progress,
                     progressedAt = response.progressedAt,
@@ -1200,7 +1210,7 @@ class DetailsViewModel @Inject constructor(
                     (consumptionId == 0 && entry === existing.first())
                 ) {
                     entry.copy(
-                        score = scored,
+                        score = response.score ?: fallbackScore ?: entry.score,
                         scoredAt = response.scoredAt ?: entry.scoredAt,
                         progress = response.progress ?: entry.progress,
                         progressedAt = response.progressedAt ?: entry.progressedAt,
@@ -1250,7 +1260,8 @@ class DetailsViewModel @Inject constructor(
                             library = library,
                         ),
                     )
-                    _actionMessage.value = "Added to tracker${response.consumptionId?.let { " (#$it)" } ?: ""}"
+                    applyTrackedResponse(detail, response)
+                    _actionMessage.value = null
                     appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
             } catch (e: Exception) {
@@ -1289,7 +1300,8 @@ class DetailsViewModel @Inject constructor(
                             progress = 0.0,
                         ),
                     )
-                    _actionMessage.value = "Unmarked watched${response.consumptionId?.let { " (#$it)" } ?: ""}"
+                    applyTrackedResponse(detail, response)
+                    _actionMessage.value = "Unwatched."
                     appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
             } catch (e: Exception) {
@@ -1353,7 +1365,9 @@ class DetailsViewModel @Inject constructor(
         val key = seriesReminderKey(detail) ?: return
         val enabled = !settingsStore.isSeriesReminderEnabled(key)
         settingsStore.toggleSeriesReminder(key, enabled)
-        _actionMessage.value = if (enabled) "Reminders on for this title" else "Reminders off for this title"
+        // The button label is the confirmation; a scrolled-away banner is
+        // redundant.
+        _actionMessage.value = null
     }
 
     /**

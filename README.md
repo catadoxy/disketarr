@@ -13,6 +13,9 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Track, and untrack only while a title is planned (Floppy deletes its history with a tracked entry)
   - Mark watched / unmark
   - One ratings section with the source score, IMDb score and your own 0.0–10.0 rating
+  - Clear Rate/Edit rating action; rating an untracked title creates a statusless rating-only entry
+  - Track/untrack, mark watched and reminder changes update the page immediately
+  - Watched badge beside the title; the whole Reminders chip is tappable
   - Compact facts: status, runtime, seasons/episodes and director
   - Tappable genre chips that open every tracked title in that genre
   - Season & episode progress for shows
@@ -26,6 +29,8 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 - "Appears on" button on a title: opens every list it belongs to using the same list cards as the Lists screen, with the most populated lists first; the list picker on a title has a name search.
 - Configurable bottom navigation: choose which tabs (Shows, Movies, Anime, Lists, Stats) appear and reorder them from Settings; Settings is always pinned last
 - Browse tabs: Discover, Planned, In progress, History, Upcoming, Watched
+- Shows History and Upcoming group entries by date with collapsible days
+- Show/anime History can be filtered by watched date; Upcoming by month
 - Movie History can be filtered by All, In progress, Paused, Completed or Dropped
 - My-rating filters include presets plus an exact rating or custom range
 - History loads 30 items initially for faster first paint
@@ -34,7 +39,8 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
 - Daily upcoming-episode reminders (WorkManager) with configurable lead time
 - Deep links: `disketarr://details/{source}/{type}/{id}[?library=anime][&season=3]`
 - Home-screen widget with upcoming episodes (scrollable list)
-- Statistics split by Shows/Series and Movies
+- Statistics split by Shows/Series and Movies, with a date-range picker
+  (including a custom range) and a media-type display filter
 - Categories filter (Movies/TV/Anime) to show/hide bottom tabs
 - Library aware: a title tracked in Floppy's TV library shows in the Shows tab, one tracked in its Anime library in the Anime tab - the app asks Floppy which library a title is in rather than guessing
 - The Anime tab follows Floppy's *anime library mode*: when the anime are filed in the TV library, there is no Anime library to show and the tab disappears
@@ -133,8 +139,9 @@ The Overview tab starts with the backdrop and a single title block. Status,
 runtime, seasons/episodes and the director sit below it. The source score and
 IMDb score share one **Ratings** card with your own rating, so the same number
 is never shown twice under different names. Source ratings are on the left and
-**Your rating** is on the right; tap the value or its pencil to open the slider.
-Rating an untracked title adds it to the library. The title bar stays out of the way
+**Your rating** is on the right; tap the value or the **Rate**/**Edit** button to
+open the slider. Rating an untracked title adds a statusless rating-only entry,
+so it does not appear as “In progress” in History. The title bar stays out of the way
 until the title block scrolls past, then shows a compact title; the back button
 is always available. A trailer button is not shown because Floppy's detail
 payload does not include trailer data.
@@ -164,7 +171,8 @@ payload does not include trailer data.
 - Android Studio (latest stable)
 - Android SDK (compileSdk 35)
 - Min SDK 26+
-- A running Floppy instance and an App token (see below)
+- A running Floppy instance and an App token (see below). The app-token API
+  used here was last checked against **Floppy v26.12.5**.
 
 ## API token permissions
 

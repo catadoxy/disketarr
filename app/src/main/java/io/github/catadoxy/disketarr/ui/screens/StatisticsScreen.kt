@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +74,16 @@ fun StatisticsScreen() {
             }
         }
 
+        StatisticsFilterBar(
+            range = uiState.range,
+            defaultRangeLabel = overview.rangeName,
+            types = overview.types,
+            hiddenTypes = uiState.hiddenTypes,
+            onRangeSelected = viewModel::selectRange,
+            onToggleType = viewModel::toggleType,
+            onShowAllTypes = viewModel::showAllTypes,
+        )
+
         if (overview.isEmpty) {
             PullToRefreshBox(
                 isRefreshing = uiState.loading,
@@ -92,15 +103,15 @@ fun StatisticsScreen() {
         }
 
         var selectedType by rememberSaveable { mutableStateOf<String?>(null) }
-        val types = overview.types
+        // The display filter can hide the selected tab, so restore the
+        // selection to the first visible type whenever the tab list changes.
+        val types = uiState.visibleTypes
+        LaunchedEffect(types) {
+            if (types.none { it.type == selectedType }) {
+                selectedType = types.firstOrNull()?.type
+            }
+        }
         val selectedIndex = types.indexOfFirst { it.type == selectedType }.coerceAtLeast(0)
-
-        Text(
-            text = overview.rangeName,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp),
-        )
 
         UnderlineTabRow(
             tabs = types.map { it.label },

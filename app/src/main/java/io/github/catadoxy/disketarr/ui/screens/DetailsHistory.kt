@@ -183,7 +183,7 @@ private fun HistoryEntryCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = historyStatusLabel(entry.status) ?: "Tracked",
+                    text = historyStatusLabel(entry.status) ?: "No status",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),

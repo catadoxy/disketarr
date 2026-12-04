@@ -52,8 +52,8 @@ val MOVIE_TABS = listOf(
 
 /**
  * Tabs backed by the filtered media list. Discover is curated and History reads
- * the history endpoint, neither of which accepts the filter parameters, so the
- * filter control is only offered where it actually does something.
+ * the history endpoint, so neither accepts the media-list filter parameters.
+ * History and Upcoming have their own endpoint-specific filter menus instead.
  */
 internal val FILTERABLE_TABS = setOf(BrowseTab.IN_PROGRESS, BrowseTab.WATCHED, BrowseTab.PLANNED)
 
@@ -148,6 +148,10 @@ data class BrowseUiState(
     val filter: BrowseFilter = BrowseFilter(),
     /** The selected status for movie History; null means all watched statuses. */
     val historyStatus: String? = MOVIE_HISTORY_DEFAULT_STATUS,
+    /** Watched-date window for show/anime History; sent to the history endpoint. */
+    val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL,
+    /** Which calendar months the Upcoming tab requests. */
+    val upcomingMonthFilter: UpcomingMonthFilter = UpcomingMonthFilter.THIS_AND_NEXT,
     val loading: Boolean = false,
     val error: String? = null,
     val canLoadMore: Boolean = false,
@@ -300,6 +304,18 @@ open class BrowseViewModel(
         load(_uiState.value.tab, force = true)
     }
 
+    fun selectHistoryDateFilter(filter: HistoryDateFilter) {
+        if (_uiState.value.historyDateFilter == filter) return
+        _uiState.update { it.copy(historyDateFilter = filter) }
+        load(_uiState.value.tab, force = true)
+    }
+
+    fun selectUpcomingMonthFilter(filter: UpcomingMonthFilter) {
+        if (_uiState.value.upcomingMonthFilter == filter) return
+        _uiState.update { it.copy(upcomingMonthFilter = filter) }
+        load(_uiState.value.tab, force = true)
+    }
+
     fun applyFilter(filter: BrowseFilter) {
         _uiState.value = _uiState.value.copy(filter = filter)
         settingsStore.saveBrowseFilter(mediaType, filterToJson(filter))
@@ -356,13 +372,12 @@ open class BrowseViewModel(
             result.fold(
                 onSuccess = { page ->
                     val items = if (offset == 0) page.items else _uiState.value.items + page.items
-                    _uiState.value = BrowseUiState(
+                    _uiState.value = _uiState.value.copy(
                         tab = tab,
                         items = items,
                         rails = page.rails.orEmpty(),
-                        filter = _uiState.value.filter,
-                        historyStatus = _uiState.value.historyStatus,
                         loading = false,
+                        error = null,
                         canLoadMore = page.hasMore,
                         rawOffset = offset + page.items.size,
                     )
@@ -386,12 +401,26 @@ open class BrowseViewModel(
     private suspend fun fetch(tab: BrowseTab, force: Boolean, offset: Int): Result<Page> = runCatching {
         val service = repository.service()
         val filter = _uiState.value.filter
+        val today = LocalDate.now()
+        val historyRange = _uiState.value.historyDateFilter.range(today)
+        val upcomingMonths = _uiState.value.upcomingMonthFilter.months(today)
         val cacheKey = buildString {
             append(browseCacheKey(mediaType, animeLibraryMode, filter, tab))
-            // Each movie-history status is a different result set.
-            if (tab == BrowseTab.HISTORY && mediaType == "movie") {
+            // Each movie-history status and watched-date window is a different
+            // result set; so is the set of calendar months Upcoming asks for.
+            if (tab == BrowseTab.HISTORY) {
                 append("|history=")
-                append(_uiState.value.historyStatus ?: "all")
+                if (mediaType == "movie") {
+                    append(_uiState.value.historyStatus ?: "all")
+                } else {
+                    append(historyRange.start ?: "any")
+                    append("..")
+                    append(historyRange.end ?: "any")
+                }
+            }
+            if (tab == BrowseTab.UPCOMING) {
+                append("|months=")
+                append(upcomingMonths.joinToString(","))
             }
         }
 
@@ -413,10 +442,10 @@ open class BrowseViewModel(
 
             BrowseTab.UPCOMING -> {
                 // The calendar returns one whole month, including days that have
-                // already aired, so keep today onwards and pull next month in as
-                // well - otherwise the tab empties out at the end of every month.
-                val today = LocalDate.now()
-                val items = listOf(today, today.plusMonths(1)).flatMap { month ->
+                // already aired, so keep today onwards. By default next month is
+                // pulled in as well - otherwise the tab empties out at the end of
+                // every month. The month filter narrows those requests.
+                val items = upcomingMonths.flatMap { month ->
                     withTimeoutOrNull(20000) {
                         service.upcomingCalendar(
                             month = month.monthValue,
@@ -442,7 +471,9 @@ open class BrowseViewModel(
                 if (mediaType == "movie") {
                     // Movie history is sparse in the mixed history feed, so use the
                     // tracked-media list instead. The status filter chooses which
-                    // states of that library the tab shows.
+                    // states of that library the tab shows. That endpoint has no
+                    // watched-date bounds, so a date filter here would only hide
+                    // the loaded page; the movie History menu stays status-only.
                     val payload = withTimeoutOrNull(25000) {
                         service.listTrackedMediaRaw(
                             mediaType = mediaType,
@@ -458,7 +489,13 @@ open class BrowseViewModel(
                     Page(items = fetched, hasMore = fetched.isNotEmpty() && offset + fetched.size < total)
                 } else {
                     val raw = withTimeoutOrNull(25000) {
-                        service.listHistoryRaw(limit = historyPageSize, offset = offset, flat = "1")
+                        service.listHistoryRaw(
+                            limit = historyPageSize,
+                            offset = offset,
+                            flat = "1",
+                            startDate = historyRange.start?.toString(),
+                            endDate = historyRange.end?.toString(),
+                        )
                     }
                     val animeIds = animeShowIds()
                     val items = raw.asHistoryItems(historyTypes).filter { item ->

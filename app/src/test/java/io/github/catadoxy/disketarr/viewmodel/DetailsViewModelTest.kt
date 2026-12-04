@@ -163,6 +163,22 @@ class DetailsViewModelTest {
     }
 
     @Test
+    fun rating_an_untracked_title_creates_a_statusless_entry() {
+        val detail = MediaDetail(
+            mediaId = "603",
+            source = "tmdb",
+            mediaType = "movie",
+            title = "The Matrix",
+        )
+
+        val request = buildRatingRequest(detail, 5.0, LibraryType.MOVIE)
+
+        assertEquals("", request.status)
+        assertEquals(5.0, request.score ?: 0.0, 0.0)
+        assertEquals(0.0, request.progress ?: -1.0, 0.0)
+    }
+
+    @Test
     fun a_movie_always_resolves_to_the_movie_library() {
         // The movie route implies its library, so callers often omit the hint.
         // Treating a missing hint as TV made list removals target TV.

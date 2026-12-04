@@ -9,6 +9,7 @@ import io.github.catadoxy.disketarr.data.model.SearchResult
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.data.model.SeasonSummary
 import io.github.catadoxy.disketarr.data.model.StatisticsOverview
+import io.github.catadoxy.disketarr.data.model.StatisticsRange
 
 /**
  * In-memory cache so moving around the app does not re-hit the API.
@@ -65,7 +66,8 @@ class AppCacheRepository @Inject constructor(
     private var libraryPage: Page? = null
     private val homePages = mutableMapOf<String, Page>()
     private val detailPages = mutableMapOf<String, Details>()
-    private var statisticsPage: Stats? = null
+    private val statisticsPages = mutableMapOf<String, Stats>()
+    private var statisticsBaseUrl: String? = null
 
     data class Stats(val value: StatisticsOverview, val at: Long)
 
@@ -185,7 +187,7 @@ class AppCacheRepository @Inject constructor(
         libraryPage = null
         homePages.clear()
         browsePages.clear()
-        statisticsPage = null
+        statisticsPages.clear()
         diskCache?.clear()
     }
 
@@ -207,22 +209,45 @@ class AppCacheRepository @Inject constructor(
 
     // ---- statistics -------------------------------------------------------
 
+    /**
+     * Statistics for one selected range. The range is part of the key so
+     * switching from, say, Today to Last 7 Days never shows the other range's
+     * payload, not even for a frame.
+     */
     @Synchronized
-    fun statistics(): Stats? {
-        val mem = statisticsPage
+    fun statistics(rangeKey: String = StatisticsRange.Default.cacheKey): Stats? {
+        val scopedBase = baseUrl ?: "default"
+        if (statisticsBaseUrl != scopedBase) {
+            // A different server: statistics cached here are not usable.
+            statisticsPages.clear()
+            statisticsBaseUrl = scopedBase
+        }
+        val mem = statisticsPages[rangeKey]
         if (mem != null) return mem
-        val payload = diskCache?.get("stats2|${baseUrl ?: "default"}") ?: return null
+        val payload = diskCache?.get(statsDiskKey(rangeKey)) ?: return null
         val parsed = runCatching { statsAdapter.fromJson(payload) }.getOrNull() ?: return null
-        statisticsPage = parsed
+        statisticsPages[rangeKey] = parsed
         return parsed
     }
 
     @Synchronized
-    fun putStatistics(value: StatisticsOverview, now: Long = System.currentTimeMillis()) {
+    fun putStatistics(
+        value: StatisticsOverview,
+        rangeKey: String = StatisticsRange.Default.cacheKey,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val scopedBase = baseUrl ?: "default"
+        if (statisticsBaseUrl != scopedBase) {
+            statisticsPages.clear()
+            statisticsBaseUrl = scopedBase
+        }
         val stats = Stats(value, now)
-        statisticsPage = stats
-        diskCache?.put("stats2|${baseUrl ?: "default"}", baseUrl, statsAdapter.toJson(stats))
+        statisticsPages[rangeKey] = stats
+        diskCache?.put(statsDiskKey(rangeKey), baseUrl, statsAdapter.toJson(stats))
     }
+
+    private fun statsDiskKey(rangeKey: String): String =
+        "stats3|${baseUrl ?: "default"}|$rangeKey"
 
     // ---- browse pages (Shows / Movies tabs) -------------------------------
 
@@ -265,7 +290,7 @@ class AppCacheRepository @Inject constructor(
         homePages.clear()
         browsePages.clear()
         detailPages.clear()
-        statisticsPage = null
+        statisticsPages.clear()
         diskCache?.clear()
     }
 }

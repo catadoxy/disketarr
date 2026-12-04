@@ -143,7 +143,11 @@ class ConnectionCheckTest {
         override suspend fun upcomingCalendar(month: Int?, year: Int?, limit: Int?, offset: Int?) = unsupported()
 
         override suspend fun getUserPreferences() = unsupported()
-        override suspend fun getStatisticsOverview() = unsupported()
+        override suspend fun getStatisticsOverview(
+            rangeName: String?,
+            startDate: String?,
+            endDate: String?,
+        ) = unsupported()
         override suspend fun searchMedia(
             mediaType: String,
             query: String,
@@ -156,7 +160,13 @@ class ConnectionCheckTest {
         override suspend fun listTrackedMediaByType(mediaType: String, statuses: List<String>?, limit: Int?, offset: Int?) = unsupported()
         override suspend fun listTrackedMediaByTypeRaw(mediaType: String, statuses: List<String>?, limit: Int?, offset: Int?) = unsupported()
         override suspend fun listHistory(limit: Int?, offset: Int?) = unsupported()
-        override suspend fun listHistoryRaw(limit: Int?, offset: Int?, flat: String?) = unsupported()
+        override suspend fun listHistoryRaw(
+            limit: Int?,
+            offset: Int?,
+            flat: String?,
+            startDate: String?,
+            endDate: String?,
+        ) = unsupported()
         override suspend fun getLists(
             search: String?,
             mediaType: String?,

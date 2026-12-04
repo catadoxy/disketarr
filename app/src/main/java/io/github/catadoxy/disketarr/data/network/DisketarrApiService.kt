@@ -132,11 +132,20 @@ interface DisketarrApiService {
 
     /**
      * Summary figures for the Statistics tab. The full payload is large (every
-     * chart section Disketarr renders), so it is fetched once and cached.
+     * chart section Disketarr renders), so it is cached per selected range.
      * Requires `statistics:read`.
+     *
+     * Omitting every parameter keeps Floppy's saved statistics defaults. A
+     * predefined [rangeName] is resolved by the server in the account's
+     * timezone; a custom range uses inclusive [startDate]/[endDate] values in
+     * `YYYY-MM-DD` form. The endpoint has no media-type filter parameter.
      */
     @GET("api/v1/statistics/overview/")
-    suspend fun getStatisticsOverview(): Map<String, Any?>
+    suspend fun getStatisticsOverview(
+        @Query("range_name") rangeName: String? = null,
+        @Query("start_date") startDate: String? = null,
+        @Query("end_date") endDate: String? = null,
+    ): Map<String, Any?>
 
     @GET("api/v1/search/{media_type}/")
     suspend fun searchMedia(
@@ -222,6 +231,10 @@ interface DisketarrApiService {
         @Query("offset") offset: Int? = 0,
         /** `1` returns a flat per-entry list instead of day-grouped buckets. */
         @Query("flat") flat: String? = null,
+        /** Inclusive lower bound (`YYYY-MM-DD`) on the watched date. */
+        @Query("start_date") startDate: String? = null,
+        /** Inclusive upper bound (`YYYY-MM-DD`) on the watched date. */
+        @Query("end_date") endDate: String? = null,
     ): Map<String, Any?>
 
     @DELETE("api/v1/media/{media_type}/{source}/{media_id}/")
