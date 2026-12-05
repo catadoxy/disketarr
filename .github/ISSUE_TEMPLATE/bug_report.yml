@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in the app isn't working as expected
+title: "[Bug]: "
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please redact your API token, server URL, and any personal library data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, expected result, and actual result.
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Disketarr version
+      description: Shown in Settings → About, or the APK filename.
+      placeholder: "1.4.0 (versionCode 42)"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and device
+      placeholder: "Android 14, Pixel 8"
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Floppy server version
+      placeholder: "e.g. 1.3.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install the app?
+      options:
+        - GitHub release APK
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: token-scopes
+    attributes:
+      label: Token scopes granted
+      description: List the scopes on your Floppy API token (e.g. catalog:read, lists:read). Never paste the token itself.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error messages
+      description: Paste `adb logcat` output or in-app errors.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this isn't a duplicate.
+          required: true
+        - label: This is not a security vulnerability (those should be reported privately).
+          required: true
