@@ -15,7 +15,8 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - One ratings section with the source score, IMDb score and your own 0.0–10.0 rating
   - Clear Rate/Edit rating action; rating an untracked title creates a statusless rating-only entry
   - Track/untrack, mark watched and reminder changes update the page immediately
-  - Watched badge beside the title; the whole Reminders chip is tappable
+  - Watched badge and Track/Untrack chip sit beside the title in one style; the whole Reminders chip is tappable
+  - Track, untrack, mark-watched and history-delete actions update the visible badge/history without a success banner
   - Compact facts: status, runtime, seasons/episodes and director
   - Tappable genre chips that open every tracked title in that genre
   - Season & episode progress for shows

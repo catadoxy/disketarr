@@ -1053,7 +1053,7 @@ class DetailsViewModel @Inject constructor(
                     if (!response.isSuccessful && response.code() != 204) {
                         throw IOException("HTTP ${response.code()}")
                     }
-                    _actionMessage.value = "Watch entry deleted."
+                    _actionMessage.value = null
                     appCache.invalidateAfterWrite(
                         appCache.detailKey(detail.mediaType, source, mediaId, library),
                     )
@@ -1115,7 +1115,7 @@ class DetailsViewModel @Inject constructor(
                     )
                 }
                 applyTrackedResponse(detail, response)
-                _actionMessage.value = "Marked watched."
+                _actionMessage.value = null
                 // A write changes the item and every list that contains it.
                 appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
@@ -1301,7 +1301,7 @@ class DetailsViewModel @Inject constructor(
                         ),
                     )
                     applyTrackedResponse(detail, response)
-                    _actionMessage.value = "Unwatched."
+                    _actionMessage.value = null
                     appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                 }
             } catch (e: Exception) {
@@ -1339,7 +1339,7 @@ class DetailsViewModel @Inject constructor(
                         _actionMessage.value = "Untrack failed: HTTP ${response.code()}"
                         return@withContext
                     }
-                    _actionMessage.value = "Untracked"
+                    _actionMessage.value = null
                     appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                     // Refresh so tracked/consumption state reflects the change.
                     load(source, mediaType, mediaId, library)

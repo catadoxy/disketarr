@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -80,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -493,9 +495,7 @@ private fun OverviewTab(
                     if (isShowMediaType(detail.mediaType)) {
                         SeriesReminderAction(detail = detail, viewModel = viewModel)
                     }
-                    if (detail.isWatchedTitle()) {
-                        WatchedBadge()
-                    }
+                    TitleStatusActions(detail = detail, viewModel = viewModel)
                 }
             }
 
@@ -512,11 +512,7 @@ private fun OverviewTab(
                 )
             }
 
-            ActionButtons(
-                detail = detail,
-                viewModel = viewModel,
-                actionMessage = actionMessage,
-            )
+            ActionMessage(actionMessage)
 
             ListActions(
                 appearsOn = appearsOn,
@@ -600,26 +596,104 @@ private fun SeriesReminderAction(detail: MediaDetail, viewModel: DetailsViewMode
 }
 
 @Composable
-private fun WatchedBadge() {
+private fun TitleStatusActions(detail: MediaDetail, viewModel: DetailsViewModel) {
+    val tracked = !detail.consumptions.isNullOrEmpty()
+    val watched = detail.isWatchedTitle()
+    var showTrackDialog by remember(detail.id, detail.mediaId) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (watched) {
+            StatusChip(
+                label = "Watched",
+                icon = Icons.Default.CheckCircle,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        if (!tracked) {
+            StatusChip(
+                label = "Track",
+                icon = Icons.Default.Check,
+                descriptor = "Track this title",
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                onClick = { showTrackDialog = true },
+            )
+        } else if (detail.isSafeToUntrack()) {
+            StatusChip(
+                label = "Untrack",
+                icon = Icons.Default.Delete,
+                descriptor = "Untrack this title",
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { viewModel.untrack(detail) },
+            )
+        }
+    }
+
+    if (showTrackDialog) {
+        AlertDialog(
+            onDismissRequest = { showTrackDialog = false },
+            title = { Text("Track this title") },
+            text = { Text("How do you want to track it?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.markWatched(detail)
+                    showTrackDialog = false
+                }) { Text("Mark watched") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.addToTracker(detail)
+                    showTrackDialog = false
+                }) { Text("Add as planned") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun StatusChip(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    descriptor: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = Modifier
+            .height(30.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = descriptor, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "Watched",
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
             )
         }
     }
@@ -1204,78 +1278,19 @@ private fun TitleBlock(detail: MediaDetail) {
 }
 
 @Composable
-private fun ActionButtons(
-    detail: MediaDetail,
-    viewModel: DetailsViewModel,
-    actionMessage: String?,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val tracked = !detail.consumptions.isNullOrEmpty()
-        if (!tracked || detail.isSafeToUntrack()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (!tracked) {
-                    var showTrackDialog by remember(detail.id, detail.mediaId) { mutableStateOf(false) }
-
-                    Button(
-                        onClick = { showTrackDialog = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Track")
-                    }
-
-                    if (showTrackDialog) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showTrackDialog = false },
-                            title = { Text("Track this title") },
-                            text = { Text("How do you want to track it?") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    viewModel.markWatched(detail)
-                                    showTrackDialog = false
-                                }) { Text("Mark watched") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = {
-                                    viewModel.addToTracker(detail)
-                                    showTrackDialog = false
-                                }) { Text("Add as planned") }
-                            },
-                        )
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { viewModel.untrack(detail) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Untrack")
-                    }
-                }
-            }
-        }
-
-        if (!actionMessage.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    actionMessage,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
+private fun ActionMessage(actionMessage: String?) {
+    if (actionMessage.isNullOrBlank()) return
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            actionMessage,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+        )
     }
 }
 
