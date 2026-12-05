@@ -665,12 +665,10 @@ private fun StatusChip(
     descriptor: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = containerColor,
-        contentColor = contentColor,
+    Box(
         modifier = Modifier
-            .height(30.dp)
+            .height(56.dp)
+            .clip(RoundedCornerShape(50))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(onClickLabel = descriptor, onClick = onClick)
@@ -678,23 +676,31 @@ private fun StatusChip(
                     Modifier
                 },
             ),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = Modifier.height(48.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
