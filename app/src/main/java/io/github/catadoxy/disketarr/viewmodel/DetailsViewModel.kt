@@ -6,16 +6,21 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.CreateListRequest
 import io.github.catadoxy.disketarr.data.model.Consumption
 import io.github.catadoxy.disketarr.data.model.CustomList
+import io.github.catadoxy.disketarr.data.model.EpisodeWatchRequest
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
 import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
+import io.github.catadoxy.disketarr.data.model.RewatchActionRequest
+import io.github.catadoxy.disketarr.data.model.RewatchState
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.data.model.SeasonSummary
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
 import io.github.catadoxy.disketarr.data.model.TrackedMediaResponse
 import io.github.catadoxy.disketarr.data.model.isSafeToUntrack
 import io.github.catadoxy.disketarr.data.model.sortedForAppearsOn
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.catadoxy.disketarr.data.AppCacheRepository
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
@@ -48,9 +53,36 @@ sealed interface DetailsUiState {
         val selectedSeason: Int? = null,
         val episodes: List<SeasonEpisode> = emptyList(),
         val loadingEpisodes: Boolean = false,
+        /** Current rewatch run for the whole show; null until fetched (or on servers without the API). */
+        val showRewatch: RewatchState? = null,
+        /** Current rewatch run for [selectedSeason]; null until fetched. */
+        val seasonRewatch: RewatchState? = null,
+        val rewatchBusy: Boolean = false,
     ) : DetailsUiState
 
     data class Error(val message: String) : DetailsUiState
+}
+
+/**
+ * A mark-watched write paused for the rating prompt (issue #34).
+ *
+ * Only produced when the "Rating after watched" preference is on, and only
+ * for the *marking* direction — unmarking never pauses. Confirming applies
+ * the entered rating/notes; skipping marks watched plain, exactly as if the
+ * preference were off.
+ */
+sealed interface RatingPrompt {
+    /** Marking a whole title (movie/show) watched from the title actions. */
+    data class Title(val detail: MediaDetail) : RatingPrompt
+
+    /** Checking one episode (Episodes tab or the next-episode offer). */
+    data class EpisodeMark(
+        val mediaType: String,
+        val source: String,
+        val mediaId: String,
+        val episode: SeasonEpisode,
+        val season: Int,
+    ) : RatingPrompt
 }
 
 /**
@@ -91,7 +123,46 @@ data class AppearsOnState(
 
 /** The next episode to watch: the first unwatched one in the loaded season. */
 val DetailsUiState.Success?.nextEpisode: SeasonEpisode?
-    get() = this?.episodes?.firstOrNull { !it.watched }
+    get() {
+        val state = this ?: return null
+        // While a pass is open on the loaded season, "next" is the first
+        // episode not yet done *in the pass* - every episode is already
+        // watched once, so the plain check would find nothing to offer.
+        return if (state.seasonRewatch?.actionable == true) {
+            state.episodes.firstOrNull { !it.rewatched }
+        } else {
+            state.episodes.firstOrNull { !it.watched }
+        }
+    }
+
+/**
+ * Whether tapping [episode] should unmark it. Normally that is the
+ * watched-once state; during an open rewatch pass it is the in-pass state
+ * instead, so tapping an episode that was only watched in an earlier pass
+ * logs the rewatch play rather than deleting the original one.
+ */
+internal fun episodeToggleWatched(episode: SeasonEpisode, seasonRewatch: RewatchState?): Boolean =
+    if (seasonRewatch?.actionable == true) episode.rewatched else episode.watched
+
+/** One-off adapter for reading a fresh rewatch state out of a 409 error body. */
+private val rewatchStateAdapter by lazy {
+    Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(RewatchState::class.java)
+}
+
+/** User-facing wording for a 400 from a rewatch action, keyed by Floppy's error codes. */
+internal fun rewatchBadRequestMessage(errorBody: String?, httpCode: Int): String {
+    // Error bodies here are one flat JSON object; pulling the code out with a
+    // pattern keeps this helper free of org.json, which unit tests stub out.
+    val code = rewatchErrorCodePattern.find(errorBody.orEmpty())?.groupValues?.get(1).orEmpty()
+    return when (code) {
+        "rewatch_already_complete" -> "Every episode is already watched from that date."
+        "invalid_rewatch_start" -> "Enter a rewatch start date in the past."
+        "rewatch_run_key_required" -> "This rewatch run has changed. Refresh the page and try again."
+        else -> "Rewatch action failed: HTTP $httpCode"
+    }
+}
+
+private val rewatchErrorCodePattern = Regex(""""code"\s*:\s*"([^"]+)"""")
 
 /** Only these carry seasons/episodes worth listing. */
 internal fun isShowMediaType(mediaType: String): Boolean =
@@ -321,6 +392,8 @@ internal fun buildNewConsumptionRequest(
     status: Any,
     progress: Double,
     library: String,
+    score: Double? = null,
+    notes: String? = null,
 ): TrackMediaRequest = buildTrackRequest(
     mediaType = detail.mediaType,
     source = detail.source.orEmpty(),
@@ -329,6 +402,8 @@ internal fun buildNewConsumptionRequest(
     image = detail.image,
     status = status,
     progress = progress,
+    score = score,
+    notes = notes,
     libraryMediaType = library,
 )
 
@@ -403,6 +478,45 @@ class DetailsViewModel @Inject constructor(
     private val _historyBusy = MutableStateFlow(false)
     /** True while a rewatch or a history edit is in flight. */
     val historyBusy: StateFlow<Boolean> = _historyBusy.asStateFlow()
+
+    private val _ratingPrompt = MutableStateFlow<RatingPrompt?>(null)
+    /** A paused mark-watched waiting for its rating; null when nothing is paused. */
+    val ratingPrompt: StateFlow<RatingPrompt?> = _ratingPrompt.asStateFlow()
+
+    /** Saves the paused mark with the entered rating/notes (either may be absent). */
+    fun confirmRatingPrompt(score: Double?, notes: String?) {
+        val prompt = _ratingPrompt.value ?: return
+        _ratingPrompt.value = null
+        val cleanScore = score?.let { normalizedRatingScore(it) }
+        val cleanNotes = notes?.takeIf { it.isNotBlank() }
+        when (prompt) {
+            is RatingPrompt.Title -> performMarkWatched(prompt.detail, cleanScore, cleanNotes)
+            is RatingPrompt.EpisodeMark -> {
+                val current = _uiState.value as? DetailsUiState.Success
+                val seasonRewatch = current
+                    ?.takeIf { it.selectedSeason == prompt.season }
+                    ?.seasonRewatch
+                performEpisodeToggle(
+                    mediaType = prompt.mediaType,
+                    source = prompt.source,
+                    mediaId = prompt.mediaId,
+                    episode = prompt.episode,
+                    season = prompt.season,
+                    wasWatched = false,
+                    rewatchMode = seasonRewatch?.actionable == true,
+                    score = cleanScore,
+                )
+            }
+        }
+    }
+
+    /** Skips the prompt and marks watched plain, as if the preference were off. */
+    fun skipRatingPrompt() = confirmRatingPrompt(score = null, notes = null)
+
+    /** Dismisses the prompt without marking anything (back button / scrim tap). */
+    fun cancelRatingPrompt() {
+        _ratingPrompt.value = null
+    }
 
     private val _listPicker = MutableStateFlow(ListPickerState())
     val listPicker: StateFlow<ListPickerState> = _listPicker.asStateFlow()
@@ -482,6 +596,11 @@ class DetailsViewModel @Inject constructor(
                     }
                 }
 
+                // Rewatch state is never cached: one fresh read per visit tells
+                // the screen whether a pass is open (and hides the block
+                // entirely on servers without the route).
+                refreshRewatchStates(mediaType, source, mediaId)
+
                 return
             }
         }
@@ -557,6 +676,9 @@ class DetailsViewModel @Inject constructor(
                         ),
                     )
                 }
+                // Fresh rewatch read for the show (and its open season), as on
+                // the cached path above; failures leave the block hidden.
+                refreshRewatchStates(mediaType, source, mediaId)
             } catch (e: Exception) {
                 _uiState.value = DetailsUiState.Error(e.message ?: "Failed to load")
             }
@@ -682,6 +804,9 @@ class DetailsViewModel @Inject constructor(
                     episodes,
                     season,
                 )
+                // The newly opened season may be mid-rewatch; its state (and
+                // per-episode flags) follow the episodes it just loaded.
+                refreshRewatchStates(mediaType, source, mediaId, season = season, includeShow = false)
             }
         }
     }
@@ -800,14 +925,49 @@ class DetailsViewModel @Inject constructor(
         mediaId: String,
         episode: SeasonEpisode,
     ) {
-
         val season = episode.seasonNumber ?: (uiState.value as? DetailsUiState.Success)?.selectedSeason
         if (season == null) {
             _actionMessage.value = "Could not tell which season this episode belongs to."
             return
         }
 
+        // During an open rewatch pass the tap means "done again in this pass",
+        // not "watched at least once" - see episodeToggleWatched.
+        val currentState = uiState.value as? DetailsUiState.Success
+        val seasonRewatch = currentState?.takeIf { it.selectedSeason == season }?.seasonRewatch
+        val wasWatched = episodeToggleWatched(episode, seasonRewatch)
+
+        // Marking (never unmarking) with the preference on pauses for a rating
+        // first; the write happens on confirm/skip. See confirmRatingPrompt.
+        if (!wasWatched && settingsStore.ratingAfterWatched) {
+            _ratingPrompt.value = RatingPrompt.EpisodeMark(mediaType, source, mediaId, episode, season)
+            return
+        }
+
+        performEpisodeToggle(
+            mediaType = mediaType,
+            source = source,
+            mediaId = mediaId,
+            episode = episode,
+            season = season,
+            wasWatched = wasWatched,
+            rewatchMode = seasonRewatch?.actionable == true,
+            score = null,
+        )
+    }
+
+    private fun performEpisodeToggle(
+        mediaType: String,
+        source: String,
+        mediaId: String,
+        episode: SeasonEpisode,
+        season: Int,
+        wasWatched: Boolean,
+        rewatchMode: Boolean,
+        score: Double?,
+    ) {
         viewModelScope.launch {
+            var passFinished = false
             try {
                 withContext(Dispatchers.IO) {
                     val service = repository.service()
@@ -816,7 +976,7 @@ class DetailsViewModel @Inject constructor(
                     // season, so an untracked season has to be created in the
                     // library the user is browsing first.
                     ensureSeasonTracked(service, source, mediaId, season)
-                    val response = if (episode.watched) {
+                    val response = if (wasWatched) {
                         service.unmarkEpisodeWatched(
                             mediaType = apiType,
                             source = source,
@@ -833,6 +993,9 @@ class DetailsViewModel @Inject constructor(
                             seasonNumber = season,
                             episodeNumber = episode.episodeNumber,
                             libraryMediaType = LibraryType.episodeLibrary(library),
+                            // Always a body object (Retrofit rejects null):
+                            // a null score serialises to {} = no score given.
+                            request = EpisodeWatchRequest(score),
                         )
                     }
 
@@ -845,17 +1008,17 @@ class DetailsViewModel @Inject constructor(
                         return@withContext
                     }
 
-                    _actionMessage.value = if (episode.watched) {
+                    _actionMessage.value = if (wasWatched) {
                         "Unwatched ${episode.code}"
                     } else {
                         "Watched ${episode.code}"
                     }
 
                     val key = episodeKey(mediaType, source, mediaId, season, episode.episodeNumber, library)
-                    if (episode.watched) watchedEpisodeKeys.remove(key) else watchedEpisodeKeys.add(key)
+                    if (wasWatched) watchedEpisodeKeys.remove(key) else watchedEpisodeKeys.add(key)
                     settingsStore.setWatchedEpisodeKeys(watchedEpisodeKeys)
 
-                    val newWatched = !episode.watched
+                    val newWatched = !wasWatched
                     val episodes = runCatching {
                         val all = mutableListOf<SeasonEpisode>()
                         var offset = 0
@@ -880,18 +1043,260 @@ class DetailsViewModel @Inject constructor(
                     // of the episode that was tapped, in case the reload lags
                     // behind the write.
                     val merged = episodes.map { ep ->
-                        val isWatched = ep.watched ||
-                            (ep.seasonNumber == season && ep.episodeNumber == episode.episodeNumber && newWatched)
-                        ep.copy(watched = isWatched)
+                        val tapped = ep.seasonNumber == season && ep.episodeNumber == episode.episodeNumber
+                        ep.copy(
+                            watched = ep.watched || (tapped && newWatched),
+                            rewatched = if (tapped && rewatchMode) newWatched else ep.rewatched,
+                        )
                     }
                     _uiState.value = latest.copy(episodes = merged, selectedSeason = season)
                     // A write changes the item and the lists that contain it.
                     appCache.invalidateAfterWrite(appCache.detailKey(mediaType, source, mediaId, library))
                     appCache.putEpisodes(appCache.detailKey(mediaType, source, mediaId, library), episodes, season)
+                    if (rewatchMode) {
+                        // The play moved the pass counts; re-read the season
+                        // (and show) run so the headers stay truthful. If the
+                        // pass just closed, the detail reload below restores
+                        // the Completed statuses the pass had replaced.
+                        val freshSeason = refreshSeasonRewatchState(
+                            service = service,
+                            apiType = apiType,
+                            source = source,
+                            mediaId = mediaId,
+                            season = season,
+                            extraRewatched = if (newWatched) setOf(season to episode.episodeNumber) else emptySet(),
+                        )
+                        fetchShowRewatchState(service, apiType, source, mediaId)
+                        if (freshSeason?.actionable != true) passFinished = true
+                    }
                 }
+                if (passFinished) reload(source, mediaType, mediaId)
             } catch (e: Exception) {
                 _actionMessage.value = "Episode update failed: ${e.message ?: "unknown error"}"
             }
+        }
+    }
+
+    // ---- rewatch passes (Floppy v26.12.10+) -------------------------------
+
+    /**
+     * Fetches the show run (and the open season's run) into [DetailsUiState].
+     * Servers without the route answer 404 and older detail state simply never
+     * gains a run, which the UI reads as "no rewatch block". Every failure is
+     * silent for the same reason: the page must work exactly as before on
+     * servers that cannot do rewatches.
+     */
+    private fun refreshRewatchStates(
+        mediaType: String,
+        source: String,
+        mediaId: String,
+        season: Int? = null,
+        includeShow: Boolean = true,
+    ) {
+        val state = _uiState.value as? DetailsUiState.Success ?: return
+        if (!isShowMediaType(mediaType)) return
+        val targetSeason = season ?: state.selectedSeason
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val service = repository.service()
+                    val apiType = apiMediaType(mediaType, source)
+                    if (includeShow && !state.detail.consumptions.isNullOrEmpty()) {
+                        fetchShowRewatchState(service, apiType, source, mediaId)
+                    }
+                    if (targetSeason != null && targetSeason > 0) {
+                        refreshSeasonRewatchState(service, apiType, source, mediaId, targetSeason)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) { /* stays hidden; see above */ }
+        }
+    }
+
+    private suspend fun fetchShowRewatchState(
+        service: DisketarrApiService,
+        apiType: String,
+        source: String,
+        mediaId: String,
+    ): RewatchState? {
+        val response = runCatching {
+            service.getShowRewatch(apiType, source, mediaId, LibraryType.apiParam(library))
+        }.getOrNull() ?: return null
+        if (!response.isSuccessful) return null
+        val body = response.body() ?: return null
+        val latest = _uiState.value as? DetailsUiState.Success ?: return body
+        if (latest.detail.mediaId == mediaId) {
+            _uiState.value = latest.copy(showRewatch = body)
+        }
+        return body
+    }
+
+    /**
+     * Re-reads one season's run and, while a pass is actionable, folds the
+     * progress-card's per-episode `rewatched` flags into the loaded episodes.
+     * [extraRewatched] carries the just-tapped episode so a lagging progress
+     * card cannot undo the mark the user just made.
+     */
+    private suspend fun refreshSeasonRewatchState(
+        service: DisketarrApiService,
+        apiType: String,
+        source: String,
+        mediaId: String,
+        season: Int,
+        extraRewatched: Set<Pair<Int, Int>> = emptySet(),
+    ): RewatchState? {
+        val tracked = (_uiState.value as? DetailsUiState.Success)?.seasons
+            ?.any { it.seasonNumber == season && !it.libraryMediaType.isNullOrBlank() } == true
+        if (!tracked) return null
+        val response = runCatching {
+            service.getSeasonRewatch(apiType, source, mediaId, season, LibraryType.seasonLibrary(library))
+        }.getOrNull() ?: return null
+        if (!response.isSuccessful) return null
+        val body = response.body() ?: return null
+        val latest = _uiState.value as? DetailsUiState.Success ?: return body
+        if (latest.detail.mediaId != mediaId) return body
+
+        var updated = latest.copy(seasonRewatch = body)
+        if (latest.selectedSeason == season) {
+            updated = if (body.actionable) {
+                val card = runCatching {
+                    service.getSeasonProgressCard(apiType, source, mediaId, season)
+                }.getOrNull()
+                if (card != null) {
+                    val rewatched = card.asRewatchedEpisodes() + extraRewatched
+                    updated.copy(
+                        episodes = updated.episodes.map { ep ->
+                            ep.copy(rewatched = (season to ep.episodeNumber) in rewatched)
+                        }
+                    )
+                } else {
+                    updated
+                }
+            } else {
+                // No open pass: rows fall back to plain watched-once rendering.
+                updated.copy(episodes = updated.episodes.map { it.copy(rewatched = false) })
+            }
+        }
+        _uiState.value = updated
+        return body
+    }
+
+    /** Opens a rewatch pass. [sinceDate] backfills plays logged from that day. */
+    fun startRewatch(
+        mediaType: String,
+        source: String,
+        mediaId: String,
+        seasonNumber: Int? = null,
+        sinceDate: String? = null,
+    ) {
+        rewatchAction(
+            mediaType, source, mediaId, seasonNumber,
+            RewatchActionRequest(
+                action = "start",
+                rewatchStartedAt = sinceDate?.takeIf { it.isNotBlank() },
+            ),
+        )
+    }
+
+    /** Ends an explicitly started pass. Plays stay; the entry returns to Completed. */
+    fun stopRewatch(mediaType: String, source: String, mediaId: String, seasonNumber: Int? = null) {
+        rewatchAction(mediaType, source, mediaId, seasonNumber, RewatchActionRequest(action = "stop"))
+    }
+
+    /** Suppresses the displayed run (explicit or inferred) without deleting plays. */
+    fun cancelRewatch(mediaType: String, source: String, mediaId: String, seasonNumber: Int? = null) {
+        val current = _uiState.value as? DetailsUiState.Success ?: return
+        val runKey = (if (seasonNumber != null) current.seasonRewatch else current.showRewatch)?.runKey
+        if (runKey.isNullOrBlank()) {
+            // The run moved under us; re-reading beats guessing at a stale key.
+            refreshRewatchStates(mediaType, source, mediaId, season = seasonNumber)
+            return
+        }
+        rewatchAction(
+            mediaType, source, mediaId, seasonNumber,
+            RewatchActionRequest(action = "cancel", runKey = runKey),
+        )
+    }
+
+    private fun rewatchAction(
+        mediaType: String,
+        source: String,
+        mediaId: String,
+        seasonNumber: Int?,
+        request: RewatchActionRequest,
+    ) {
+        val current = _uiState.value as? DetailsUiState.Success ?: return
+        if (current.rewatchBusy) return
+        _uiState.value = current.copy(rewatchBusy = true)
+        viewModelScope.launch {
+            var reloadNeeded = false
+            try {
+                withContext(Dispatchers.IO) {
+                    val service = repository.service()
+                    val apiType = apiMediaType(mediaType, source)
+                    val libraryParam = if (seasonNumber != null) {
+                        LibraryType.seasonLibrary(library)
+                    } else {
+                        LibraryType.apiParam(library)
+                    }
+                    val response = if (seasonNumber != null) {
+                        service.postSeasonRewatch(apiType, source, mediaId, seasonNumber, libraryParam, request)
+                    } else {
+                        service.postShowRewatch(apiType, source, mediaId, libraryParam, request)
+                    }
+                    val body = response.body()
+                    if (response.isSuccessful && body != null) {
+                        adoptRewatchState(body, seasonNumber)
+                        reloadNeeded = true
+                        if (body.skippedSeasonNumbers.isNotEmpty()) {
+                            val word = if (body.skippedSeasonNumbers.size == 1) "Season" else "Seasons"
+                            val numbers = body.skippedSeasonNumbers.sorted().joinToString(", ")
+                            _actionMessage.value =
+                                "$word $numbers already fully watched from that date. Left as is."
+                        }
+                    } else {
+                        val http = response.code()
+                        val errorText = runCatching { response.errorBody()?.string() }.getOrNull()
+                        when (http) {
+                            409 -> {
+                                // Stale run key: the body carries the fresh state.
+                                val fresh = errorText?.let {
+                                    runCatching { rewatchStateAdapter.fromJson(it) }.getOrNull()
+                                }
+                                if (fresh != null) adoptRewatchState(fresh, seasonNumber)
+                                _actionMessage.value =
+                                    "Rewatch progress changed — showing the current run."
+                            }
+                            403 -> _actionMessage.value =
+                                "This token cannot change rewatch state (needs watchlist:write)."
+                            400 -> _actionMessage.value = rewatchBadRequestMessage(errorText, http)
+                            404 -> _actionMessage.value =
+                                "Rewatch is only available for tracked shows and seasons."
+                            else -> _actionMessage.value = "Rewatch action failed: HTTP $http"
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _actionMessage.value = "Rewatch action failed: ${e.message ?: "unknown error"}"
+            }
+            (_uiState.value as? DetailsUiState.Success)?.let {
+                _uiState.value = it.copy(rewatchBusy = false)
+            }
+            // Statuses flip with the pass (Completed <-> In Progress), along
+            // with every badge and the next-episode offer, so the page reloads.
+            if (reloadNeeded) reload(source, mediaType, mediaId)
+        }
+    }
+
+    private fun adoptRewatchState(state: RewatchState, seasonNumber: Int?) {
+        val latest = _uiState.value as? DetailsUiState.Success ?: return
+        _uiState.value = if (seasonNumber != null) {
+            latest.copy(seasonRewatch = state)
+        } else {
+            latest.copy(showRewatch = state)
         }
     }
 
@@ -1074,6 +1479,16 @@ class DetailsViewModel @Inject constructor(
     }
 
     fun markWatched(detail: MediaDetail) {
+        // With the preference on, the write pauses for the rating prompt; the
+        // Track dialog has already closed by the time this runs.
+        if (settingsStore.ratingAfterWatched) {
+            _ratingPrompt.value = RatingPrompt.Title(detail)
+            return
+        }
+        performMarkWatched(detail, score = null, notes = null)
+    }
+
+    private fun performMarkWatched(detail: MediaDetail, score: Double?, notes: String?) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -1098,9 +1513,11 @@ class DetailsViewModel @Inject constructor(
                         consumptionId = existing.consumptionId.toString(),
                         libraryMediaType = consumptionLibraryParam,
                         request = buildMediaUpdateRequest(
-                            score = existing.score,
+                            // Prompt values win; absent ones keep what is stored.
+                            score = score ?: existing.score,
                             status = MediaStatus.COMPLETED,
                             progress = progress,
+                            notes = notes ?: existing.notes,
                         ),
                     )
                 } else {
@@ -1111,6 +1528,8 @@ class DetailsViewModel @Inject constructor(
                             status = MediaStatus.COMPLETED,
                             progress = progress,
                             library = library,
+                            score = score,
+                            notes = notes,
                         ),
                     )
                 }

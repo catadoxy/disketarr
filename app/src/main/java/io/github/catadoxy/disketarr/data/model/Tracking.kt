@@ -32,3 +32,13 @@ data class MediaUpdateRequest(
     @Json(name = "end_date") val endDate: String? = null,
     @Json(name = "notes") val notes: String? = null,
 )
+
+/**
+ * Optional values when logging an episode watch. Only [score] is sent today;
+ * a null score must stay out of the payload entirely, because the server
+ * reads a present-but-null score as "clear the rating".
+ */
+@JsonClass(generateAdapter = true)
+data class EpisodeWatchRequest(
+    @Json(name = "score") val score: Double? = null,
+)

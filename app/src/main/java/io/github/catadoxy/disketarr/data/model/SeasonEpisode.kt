@@ -16,6 +16,12 @@ data class SeasonEpisode(
     val runtimeMinutes: Int? = null,
     val status: Int? = null,
     val watched: Boolean = false,
+    /**
+     * Done again in the current rewatch pass. Only the season progress-card
+     * knows this; [watched] alone means "watched at least once", and the two
+     * must not be conflated while a pass is open.
+     */
+    val rewatched: Boolean = false,
 ) {
     /** "1x01" */
     val code: String

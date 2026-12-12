@@ -17,6 +17,8 @@ Built with Kotlin and Jetpack Compose against the Floppy REST API.
   - Track/untrack, mark watched and reminder changes update the page immediately
   - Watched badge and Track/Untrack chip sit beside the title in one style; the whole Reminders chip is tappable
   - Track, untrack, mark-watched and history-delete actions update the visible badge/history without a success banner
+  - TV/anime rewatch passes (Floppy v26.12.10+): start or end a show or season rewatch, with per-episode rewatch progress
+  - Optional "Rating after watched" prompt (Settings → Preferences) when marking a title or episode watched
   - Compact facts: status, runtime, seasons/episodes and director
   - Tappable genre chips that open every tracked title in that genre
   - Season & episode progress for shows

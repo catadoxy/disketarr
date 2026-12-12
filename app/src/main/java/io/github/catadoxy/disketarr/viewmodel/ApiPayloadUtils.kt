@@ -200,6 +200,34 @@ internal fun Any?.asSeasonEpisodes(fallbackSeason: Int? = null): List<SeasonEpis
         .sortedBy { it.episodeNumber }
 
 /**
+ * Episodes already done in the current rewatch pass, from a season
+ * progress-card payload (`model.seasons[].episodes[]` carrying a boolean
+ * `rewatched` per episode). Returned as `(season, episode)` pairs so one
+ * parser serves both the season card (a single season) and any future
+ * show-card use. Anything unrecognised degrades to an empty set rather than
+ * guessing, because the toggle logic treats a miss as "not yet rewatched".
+ */
+internal fun Any?.asRewatchedEpisodes(): Set<Pair<Int, Int>> {
+    val root = this.toStringKeyMapOrNull() ?: return emptySet()
+    val model = root["model"].toStringKeyMapOrNull() ?: root
+    val seasons = model["seasons"] as? List<*> ?: return emptySet()
+    val result = mutableSetOf<Pair<Int, Int>>()
+    seasons.forEach { seasonAny ->
+        val season = seasonAny.toStringKeyMapOrNull() ?: return@forEach
+        val seasonNumber = season["number"].asIntOrNull() ?: return@forEach
+        val episodes = season["episodes"] as? List<*> ?: return@forEach
+        episodes.forEach { episodeAny ->
+            val episode = episodeAny.toStringKeyMapOrNull() ?: return@forEach
+            if (episode["rewatched"] == true) {
+                val episodeNumber = episode["number"].asIntOrNull() ?: return@forEach
+                result += seasonNumber to episodeNumber
+            }
+        }
+    }
+    return result
+}
+
+/**
  * Trims Floppy's statistics payload down to what the Statistics screen shows.
  *
  * Everything is read defensively: the endpoint is large (roughly two megabytes)

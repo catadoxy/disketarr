@@ -2,6 +2,7 @@ package io.github.catadoxy.disketarr.data.network
 
 import io.github.catadoxy.disketarr.data.model.CustomList
 import io.github.catadoxy.disketarr.data.model.CreateListRequest
+import io.github.catadoxy.disketarr.data.model.EpisodeWatchRequest
 import io.github.catadoxy.disketarr.data.model.ListCollaboratorsResponse
 import io.github.catadoxy.disketarr.data.model.ListMembership
 import io.github.catadoxy.disketarr.data.model.ListPage
@@ -11,6 +12,8 @@ import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaDetailPage
 import io.github.catadoxy.disketarr.data.model.MediaUpdateRequest
 import io.github.catadoxy.disketarr.data.model.PersonProfile
+import io.github.catadoxy.disketarr.data.model.RewatchActionRequest
+import io.github.catadoxy.disketarr.data.model.RewatchState
 import io.github.catadoxy.disketarr.data.model.SearchResponse
 import io.github.catadoxy.disketarr.data.model.StudioProfile
 import io.github.catadoxy.disketarr.data.model.TrackMediaRequest
@@ -336,6 +339,10 @@ interface DisketarrApiService {
          * tracked in it is created there first.
          */
         @Query("library_media_type") libraryMediaType: String? = null,
+        /** Optional rating to save with the play (issue #34 prompt). Always
+         *  sent (Retrofit rejects a null body); a null score serialises to an
+         *  empty object, which Floppy reads as "no score given". */
+        @Body request: EpisodeWatchRequest = EpisodeWatchRequest(),
     ): retrofit2.Response<Unit>
 
     /** Clears one episode's watched state. Needs `watchlist:write`. */
@@ -348,6 +355,64 @@ interface DisketarrApiService {
         @Path("episode_number") episodeNumber: Int,
         @Query("library_media_type") libraryMediaType: String? = null,
     ): retrofit2.Response<Unit>
+
+    /**
+     * The current rewatch run for a show. Needs `watchlist:read` (GET) and
+     * `watchlist:write` (POST). Floppy older than v26.12.10 has no such route
+     * and answers 404, which the caller reads as "rewatch unsupported" because
+     * it only asks for tracked shows.
+     */
+    @GET("api/v1/media/{media_type}/{source}/{media_id}/rewatch/")
+    suspend fun getShowRewatch(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): retrofit2.Response<RewatchState>
+
+    /** Starts, ends or cancels a show rewatch pass; returns the fresh state. */
+    @POST("api/v1/media/{media_type}/{source}/{media_id}/rewatch/")
+    suspend fun postShowRewatch(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Query("library_media_type") libraryMediaType: String? = null,
+        @Body request: RewatchActionRequest,
+    ): retrofit2.Response<RewatchState>
+
+    /** The current rewatch run for one season. Same scopes as the show route. */
+    @GET("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/rewatch/")
+    suspend fun getSeasonRewatch(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+        @Query("library_media_type") libraryMediaType: String? = null,
+    ): retrofit2.Response<RewatchState>
+
+    /** Starts, ends or cancels a season rewatch pass; returns the fresh state. */
+    @POST("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/rewatch/")
+    suspend fun postSeasonRewatch(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+        @Query("library_media_type") libraryMediaType: String? = null,
+        @Body request: RewatchActionRequest,
+    ): retrofit2.Response<RewatchState>
+
+    /**
+     * The season progress breakdown. Only its per-episode `rewatched` flags
+     * are read (see `asRewatchedEpisodes`); the rest of the model is the web
+     * progress dialog's payload.
+     */
+    @GET("api/v1/media/{media_type}/{source}/{media_id}/{season_number}/progress-card/")
+    suspend fun getSeasonProgressCard(
+        @Path("media_type") mediaType: String,
+        @Path("source") source: String,
+        @Path("media_id") mediaId: String,
+        @Path("season_number") seasonNumber: Int,
+    ): Map<String, Any?>
 
     @POST("api/v1/media/{media_type}/")
     suspend fun trackMedia(

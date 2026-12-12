@@ -109,6 +109,7 @@ fun SettingsScreen(
     var baseUrl by remember { mutableStateOf(viewModel.baseUrl) }
     var apiToken by remember { mutableStateOf(viewModel.apiToken) }
     var hideSpecials by remember { mutableStateOf(viewModel.settingsStore.hideSpecialEpisodes) }
+    var ratingAfterWatched by remember { mutableStateOf(viewModel.settingsStore.ratingAfterWatched) }
     var episodeReminders by remember { mutableStateOf(viewModel.settingsStore.episodeRemindersEnabled) }
     var leadDays by remember { mutableStateOf((viewModel.settingsStore.reminderLeadMinutes / 1440).toString()) }
     var leadHours by remember { mutableStateOf(((viewModel.settingsStore.reminderLeadMinutes % 1440) / 60).toString()) }
@@ -280,6 +281,32 @@ fun SettingsScreen(
                             hideSpecials = it
                             viewModel.settingsStore.hideSpecialEpisodes = it
                             viewModel.clearCache()
+                        },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rating after watched",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Ask for a rating (and notes) when marking something watched",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = ratingAfterWatched,
+                        onCheckedChange = {
+                            ratingAfterWatched = it
+                            viewModel.settingsStore.ratingAfterWatched = it
                         },
                     )
                 }

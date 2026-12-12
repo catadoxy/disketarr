@@ -218,8 +218,13 @@ class ConnectionCheckTest {
         ) = unsupported()
         override suspend fun listSeasonsRaw(mediaType: String, source: String, mediaId: String, libraryMediaType: String?, limit: Int?) = unsupported()
         override suspend fun listSeasonEpisodesRaw(mediaType: String, source: String, mediaId: String, seasonNumber: Int, libraryMediaType: String?, limit: Int?, offset: Int?) = unsupported()
-        override suspend fun markEpisodeWatched(mediaType: String, source: String, mediaId: String, seasonNumber: Int, episodeNumber: Int, libraryMediaType: String?) = unsupported()
+        override suspend fun markEpisodeWatched(mediaType: String, source: String, mediaId: String, seasonNumber: Int, episodeNumber: Int, libraryMediaType: String?, request: io.github.catadoxy.disketarr.data.model.EpisodeWatchRequest) = unsupported()
         override suspend fun unmarkEpisodeWatched(mediaType: String, source: String, mediaId: String, seasonNumber: Int, episodeNumber: Int, libraryMediaType: String?) = unsupported()
+        override suspend fun getShowRewatch(mediaType: String, source: String, mediaId: String, libraryMediaType: String?) = unsupported()
+        override suspend fun postShowRewatch(mediaType: String, source: String, mediaId: String, libraryMediaType: String?, request: io.github.catadoxy.disketarr.data.model.RewatchActionRequest) = unsupported()
+        override suspend fun getSeasonRewatch(mediaType: String, source: String, mediaId: String, seasonNumber: Int, libraryMediaType: String?) = unsupported()
+        override suspend fun postSeasonRewatch(mediaType: String, source: String, mediaId: String, seasonNumber: Int, libraryMediaType: String?, request: io.github.catadoxy.disketarr.data.model.RewatchActionRequest) = unsupported()
+        override suspend fun getSeasonProgressCard(mediaType: String, source: String, mediaId: String, seasonNumber: Int) = unsupported()
         override suspend fun trackMedia(mediaType: String, request: io.github.catadoxy.disketarr.data.model.TrackMediaRequest) = unsupported()
         override suspend fun updateMediaConsumption(
             mediaType: String,

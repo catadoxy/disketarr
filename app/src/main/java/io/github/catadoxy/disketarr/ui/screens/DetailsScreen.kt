@@ -35,14 +35,21 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Slider
 import androidx.compose.material3.DropdownMenuItem
@@ -64,6 +71,7 @@ import io.github.catadoxy.disketarr.viewmodel.nextEpisode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,12 +106,17 @@ import io.github.catadoxy.disketarr.data.model.CrewMember
 import io.github.catadoxy.disketarr.data.model.LinkedStudio
 import io.github.catadoxy.disketarr.data.model.MediaDetail
 import io.github.catadoxy.disketarr.data.model.MediaStatus
+import io.github.catadoxy.disketarr.data.model.RewatchState
 import io.github.catadoxy.disketarr.data.model.SeasonEpisode
 import io.github.catadoxy.disketarr.data.model.isSafeToUntrack
 import io.github.catadoxy.disketarr.viewmodel.DetailsUiState
 import io.github.catadoxy.disketarr.viewmodel.DetailsViewModel
+import io.github.catadoxy.disketarr.viewmodel.RatingPrompt
 import io.github.catadoxy.disketarr.viewmodel.AppearsOnState
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 
 private fun formatRatingValue(value: Double): String {
@@ -168,6 +181,7 @@ fun DetailsScreen(
     val listPicker by viewModel.listPicker.collectAsStateWithLifecycle()
     val appearsOn by viewModel.appearsOn.collectAsStateWithLifecycle()
     val historyBusy by viewModel.historyBusy.collectAsStateWithLifecycle()
+    val ratingPrompt by viewModel.ratingPrompt.collectAsStateWithLifecycle()
     val lastActionMessage = actionMessage
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -300,6 +314,9 @@ fun DetailsScreen(
                                         detail = detail,
                                         viewModel = viewModel,
                                         nextEpisode = nextEpisode,
+                                        nextIsRewatch = state.seasonRewatch?.actionable == true,
+                                        showRewatch = state.showRewatch,
+                                        rewatchBusy = state.rewatchBusy,
                                         remaining = state.seasons
                                             .firstOrNull { it.seasonNumber == state.selectedSeason }
                                             ?.episodesLeft,
@@ -307,6 +324,15 @@ fun DetailsScreen(
                                         appearsOn = appearsOn,
                                         onSetWatched = {
                                             viewModel.markNextEpisodeWatched(mediaType, source, mediaId)
+                                        },
+                                        onStartShowRewatch = { since ->
+                                            viewModel.startRewatch(mediaType, source, mediaId, sinceDate = since)
+                                        },
+                                        onStopShowRewatch = {
+                                            viewModel.stopRewatch(mediaType, source, mediaId)
+                                        },
+                                        onCancelShowRewatch = {
+                                            viewModel.cancelRewatch(mediaType, source, mediaId)
                                         },
                                         onOpenLists = {
                                             viewModel.openLists(detail, seasonNumber)
@@ -350,11 +376,36 @@ fun DetailsScreen(
                                             emptyList()
                                         },
                                         loading = state.loadingEpisodes && summary.seasonNumber == state.selectedSeason,
+                                        rewatch = if (summary.seasonNumber == state.selectedSeason) {
+                                            state.seasonRewatch
+                                        } else {
+                                            null
+                                        },
+                                        rewatchBusy = state.rewatchBusy,
                                         onSelect = {
                                             viewModel.toggleSeason(mediaType, source, mediaId, summary.seasonNumber)
                                         },
                                         onToggleEpisode = { episode ->
                                             viewModel.toggleEpisodeWatched(mediaType, source, mediaId, episode)
+                                        },
+                                        onStartRewatch = { since ->
+                                            viewModel.startRewatch(
+                                                mediaType, source, mediaId,
+                                                seasonNumber = summary.seasonNumber,
+                                                sinceDate = since,
+                                            )
+                                        },
+                                        onStopRewatch = {
+                                            viewModel.stopRewatch(
+                                                mediaType, source, mediaId,
+                                                seasonNumber = summary.seasonNumber,
+                                            )
+                                        },
+                                        onCancelRewatch = {
+                                            viewModel.cancelRewatch(
+                                                mediaType, source, mediaId,
+                                                seasonNumber = summary.seasonNumber,
+                                            )
                                         },
                                     )
                                 }
@@ -362,6 +413,15 @@ fun DetailsScreen(
                         }
                     }
                 }
+            }
+
+            ratingPrompt?.let { prompt ->
+                RatingPromptDialog(
+                    prompt = prompt,
+                    onConfirm = { score, notes -> viewModel.confirmRatingPrompt(score, notes) },
+                    onSkip = { viewModel.skipRatingPrompt() },
+                    onDismiss = { viewModel.cancelRatingPrompt() },
+                )
             }
 
             if (showLists) {
@@ -465,10 +525,16 @@ private fun OverviewTab(
     detail: MediaDetail,
     viewModel: DetailsViewModel,
     nextEpisode: SeasonEpisode?,
+    nextIsRewatch: Boolean,
+    showRewatch: RewatchState?,
+    rewatchBusy: Boolean,
     remaining: Int?,
     actionMessage: String?,
     appearsOn: AppearsOnState,
     onSetWatched: () -> Unit,
+    onStartShowRewatch: (String?) -> Unit,
+    onStopShowRewatch: () -> Unit,
+    onCancelShowRewatch: () -> Unit,
     onOpenLists: () -> Unit,
     onOpenAppearsOn: () -> Unit,
     onOpenPerson: (source: String, personId: String) -> Unit,
@@ -494,6 +560,23 @@ private fun OverviewTab(
                     TitleBlock(detail)
                     if (isShowMediaType(detail.mediaType)) {
                         SeriesReminderAction(detail = detail, viewModel = viewModel)
+                        // The whole-show pass sits with the other title actions,
+                        // under Remind me. Offered only once the show is
+                        // Completed (Floppy's own gate; lifetime 100% also
+                        // covers a show still reading In Progress after a
+                        // season-level pass ended). While a run is open the
+                        // block shows its progress instead.
+                        RewatchSection(
+                            scopeLabel = "this show",
+                            state = showRewatch,
+                            busy = rewatchBusy,
+                            canStart = detail.consumptions?.firstOrNull()?.status == MediaStatus.COMPLETED ||
+                                showRewatch?.lifetime?.percent == 100,
+                            onStart = onStartShowRewatch,
+                            onStop = onStopShowRewatch,
+                            onCancel = onCancelShowRewatch,
+                            compact = true,
+                        )
                     }
                     TitleStatusActions(detail = detail, viewModel = viewModel)
                 }
@@ -508,6 +591,7 @@ private fun OverviewTab(
                     detail = detail,
                     episode = nextEpisode,
                     remaining = remaining,
+                    rewatching = nextIsRewatch,
                     onSetWatched = onSetWatched,
                 )
             }
@@ -556,13 +640,15 @@ private fun SeriesReminderAction(detail: MediaDetail, viewModel: DetailsViewMode
     var enabled by remember(detail.id, detail.mediaId) {
         mutableStateOf(viewModel.isSeriesReminderEnabled(detail))
     }
-    Surface(
-        onClick = {
-            viewModel.toggleSeriesReminder(detail)
-            enabled = !enabled
+    // Same chip as Watched/Track so the title actions share one size and shape.
+    StatusChip(
+        label = if (enabled) "Reminders On" else "Remind me",
+        icon = if (enabled) {
+            Icons.Default.Notifications
+        } else {
+            Icons.Outlined.NotificationsNone
         },
-        shape = RoundedCornerShape(50),
-        color = if (enabled) {
+        containerColor = if (enabled) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceVariant
@@ -572,27 +658,12 @@ private fun SeriesReminderAction(detail: MediaDetail, viewModel: DetailsViewMode
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = if (enabled) {
-                    Icons.Default.Notifications
-                } else {
-                    Icons.Outlined.NotificationsNone
-                },
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = if (enabled) "Reminders On" else "Remind me",
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-    }
+        descriptor = "Toggle series reminders",
+        onClick = {
+            viewModel.toggleSeriesReminder(detail)
+            enabled = !enabled
+        },
+    )
 }
 
 @Composable
@@ -990,17 +1061,105 @@ private fun PersonalRating(
     }
 }
 
+/**
+ * The optional rating(/notes) ask shown after marking watched when the
+ * preference is on (issue #34). Episodes get the rating only: Floppy's
+ * episode-watch endpoint takes a score but no notes. The Skip button marks
+ * watched plain (as if the preference were off); dismissing the dialog
+ * (back/scrim) cancels the mark entirely.
+ */
+@Composable
+private fun RatingPromptDialog(
+    prompt: RatingPrompt,
+    onConfirm: (score: Double?, notes: String?) -> Unit,
+    onSkip: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var score by remember(prompt) { mutableStateOf<Float?>(null) }
+    var notes by remember(prompt) { mutableStateOf("") }
+    val showNotes = prompt is RatingPrompt.Title
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                when (prompt) {
+                    is RatingPrompt.Title -> "Rate this title"
+                    is RatingPrompt.EpisodeMark -> "Rate this episode"
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (showNotes) {
+                        "Add a rating and notes while you mark it watched."
+                    } else {
+                        "Add a rating while you mark it watched."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = score?.let { "${formatRatingValue(it.toDouble())} / 10" } ?: "Not rated",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (score != null) {
+                        TextButton(onClick = { score = null }) { Text("Clear") }
+                    }
+                }
+                Slider(
+                    value = score ?: 0f,
+                    onValueChange = { score = it },
+                    valueRange = 0f..10f,
+                    steps = 19,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (showNotes) {
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(score?.toDouble(), notes) }) {
+                Text("Mark watched")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onSkip) { Text("Skip") }
+        },
+    )
+}
+
 @Composable
 private fun NextEpisodeBlock(
     detail: MediaDetail,
     episode: SeasonEpisode,
     remaining: Int?,
     onSetWatched: () -> Unit,
+    rewatching: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = buildString {
-                append("Next to watch")
+                append(if (rewatching) "Next rewatch episode" else "Next to watch")
                 remaining?.takeIf { it > 0 }?.let { append(" \u00b7 $it remaining") }
             },
             style = MaterialTheme.typography.titleMedium,
@@ -1014,6 +1173,283 @@ private fun NextEpisodeBlock(
         ) {
             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("  Set watched")
+        }
+    }
+}
+
+/**
+ * The rewatch pass controls for one scope (the whole show on the Overview tab,
+ * one season in the Episodes tab). Renders nothing until Floppy reports a run
+ * state, so older servers simply never show it. An explicit pass ends with
+ * "End rewatch"; a run Floppy only inferred from repeat plays is dismissed
+ * with "Cancel rewatch" - neither deletes a play.
+ */
+@Composable
+private fun RewatchSection(
+    scopeLabel: String,
+    state: RewatchState?,
+    busy: Boolean,
+    canStart: Boolean,
+    onStart: (sinceDate: String?) -> Unit,
+    onStop: () -> Unit,
+    onCancel: () -> Unit,
+    /** Narrow title-column placement: the progress text yields instead of wrapping. */
+    compact: Boolean = false,
+) {
+    if (state == null) return
+
+    var showStartDialog by remember(state.active, state.kind) { mutableStateOf(false) }
+    var showStopDialog by remember { mutableStateOf(false) }
+    var showCancelDialog by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            state.actionable -> {
+                val progress = state.rewatch
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusChip(
+                        label = "Rewatching",
+                        icon = Icons.Default.Replay,
+                        containerColor = if (state.isExplicit) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (state.isExplicit) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Text(
+                        text = rewatchProgressText(progress)
+                            ?: if (state.isInferred) "Replay detected" else "",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (compact) Modifier.weight(1f) else Modifier,
+                    )
+                }
+                progress?.percent?.let { percent ->
+                    LinearProgressIndicator(
+                        progress = { (percent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (state.isExplicit) {
+                    StatusChip(
+                        label = "End rewatch",
+                        icon = Icons.Default.Check,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        descriptor = "End rewatch",
+                        onClick = if (busy) null else ({ showStopDialog = true }),
+                    )
+                } else {
+                    StatusChip(
+                        label = "Cancel rewatch",
+                        icon = Icons.Default.Close,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        descriptor = "Cancel rewatch",
+                        onClick = if (busy) null else ({ showCancelDialog = true }),
+                    )
+                }
+            }
+
+            state.isFinished -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusChip(
+                        label = "Rewatched",
+                        icon = Icons.Default.CheckCircle,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = rewatchProgressText(state.rewatch).orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (compact) Modifier.weight(1f) else Modifier,
+                    )
+                }
+            }
+
+            canStart -> {
+                StatusChip(
+                    label = "Start rewatch",
+                    icon = Icons.Default.Replay,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    descriptor = "Start rewatch",
+                    onClick = if (busy) null else ({ showStartDialog = true }),
+                )
+            }
+        }
+    }
+
+    if (showStartDialog) {
+        StartRewatchDialog(
+            scopeLabel = scopeLabel,
+            onDismiss = { showStartDialog = false },
+            onConfirm = { since ->
+                showStartDialog = false
+                onStart(since)
+            },
+        )
+    }
+
+    if (showStopDialog) {
+        AlertDialog(
+            onDismissRequest = { showStopDialog = false },
+            title = { Text("End rewatch?") },
+            text = {
+                Text(
+                    "The pass ends and $scopeLabel returns to Completed. " +
+                        "Every play stays in your history."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showStopDialog = false
+                    onStop()
+                }) { Text("End rewatch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopDialog = false }) { Text("Keep rewatching") }
+            },
+        )
+    }
+
+    if (showCancelDialog) {
+        AlertDialog(
+            onDismissRequest = { showCancelDialog = false },
+            title = { Text("Cancel this rewatch run?") },
+            text = {
+                Text(
+                    "Floppy stops showing this replay of $scopeLabel. " +
+                        "Every play stays in your history."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCancelDialog = false
+                    onCancel()
+                }) { Text("Cancel rewatch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog = false }) { Text("Keep it") }
+            },
+        )
+    }
+}
+
+/** "3/10 · 30%" for a pass progress triple, or null when nothing is countable. */
+private fun rewatchProgressText(progress: io.github.catadoxy.disketarr.data.model.RewatchProgress?): String? {
+    if (progress == null) return null
+    val count = progress.watched?.let { w ->
+        progress.total?.let { t -> "$w/$t" } ?: w.toString()
+    }
+    val percent = progress.percent?.let { "$it%" }
+    return listOfNotNull(count, percent).joinToString(" \u00b7 ").takeIf { it.isNotBlank() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StartRewatchDialog(
+    scopeLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (sinceDate: String?) -> Unit,
+) {
+    var sinceMode by remember { mutableStateOf(false) }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Start rewatch") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Start a new pass over $scopeLabel. Episodes you mark watched " +
+                        "count towards the pass; earlier plays stay in your history."
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { sinceMode = false },
+                ) {
+                    RadioButton(selected = !sinceMode, onClick = { sinceMode = false })
+                    Text("Start now")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { sinceMode = true },
+                ) {
+                    RadioButton(selected = sinceMode, onClick = { sinceMode = true })
+                    Text("Start on a date\u2026")
+                }
+                if (sinceMode) {
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            pickedDate?.let { picked ->
+                                picked.format(
+                                    java.time.format.DateTimeFormatter
+                                        .ofPattern("d MMM yyyy", Locale.getDefault())
+                                )
+                            } ?: "Pick a date"
+                        )
+                    }
+                    Text(
+                        "Plays already logged from that date count towards the pass.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !sinceMode || pickedDate != null,
+                onClick = { onConfirm(if (sinceMode) pickedDate?.toString() else null) },
+            ) { Text("Start rewatch") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis =
+                (pickedDate ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickedDate = datePickerState.selectedDateMillis?.let { millis ->
+                        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }
@@ -1443,8 +1879,13 @@ private fun SeasonSection(
     selectedSeason: Int?,
     episodes: List<SeasonEpisode>,
     loading: Boolean,
+    rewatch: RewatchState?,
+    rewatchBusy: Boolean,
     onSelect: () -> Unit,
     onToggleEpisode: (SeasonEpisode) -> Unit,
+    onStartRewatch: (sinceDate: String?) -> Unit,
+    onStopRewatch: () -> Unit,
+    onCancelRewatch: () -> Unit,
 ) {
     val expanded = summary.seasonNumber == selectedSeason
     // The season rows do not always carry a total, so fall back to the episode
@@ -1502,6 +1943,18 @@ private fun SeasonSection(
         }
 
         if (!expanded) {
+            if (rewatch?.actionable == true) {
+                Text(
+                    text = buildString {
+                        append("Rewatching")
+                        rewatchProgressText(rewatch.rewatch)?.let { append(" \u00b7 $it") }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                )
+            }
             Text(
                 text = "Tap to show episodes",
                 style = MaterialTheme.typography.labelSmall,
@@ -1515,6 +1968,18 @@ private fun SeasonSection(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // Season-scoped pass controls sit above the episodes they
+                // count. Specials never start one; a finished season can.
+                RewatchSection(
+                    scopeLabel = "this season",
+                    state = rewatch,
+                    busy = rewatchBusy,
+                    canStart = summary.seasonNumber > 0 &&
+                        (summary.status == MediaStatus.COMPLETED || rewatch?.lifetime?.percent == 100),
+                    onStart = onStartRewatch,
+                    onStop = onStopRewatch,
+                    onCancel = onCancelRewatch,
+                )
                 if (loading) {
                     Text(
                         text = "Loading episodes\u2026",
@@ -1529,7 +1994,11 @@ private fun SeasonSection(
                     )
                 } else {
                     episodes.forEach { episode ->
-                        EpisodeRow(episode = episode, onClick = { onToggleEpisode(episode) })
+                        EpisodeRow(
+                            episode = episode,
+                            rewatchActive = rewatch?.actionable == true,
+                            onClick = { onToggleEpisode(episode) },
+                        )
                     }
                 }
             }
@@ -1538,7 +2007,28 @@ private fun SeasonSection(
 }
 
 @Composable
-private fun EpisodeRow(episode: SeasonEpisode, onClick: () -> Unit) {
+private fun EpisodeRow(episode: SeasonEpisode, rewatchActive: Boolean = false, onClick: () -> Unit) {
+    // Three states while a pass is open: done again in this pass, watched in
+    // an earlier pass only (tap logs the rewatch play), or never watched.
+    val icon = when {
+        episode.rewatched -> Icons.Default.CheckCircle
+        episode.watched && rewatchActive -> Icons.Outlined.CheckCircle
+        episode.watched -> Icons.Default.CheckCircle
+        else -> Icons.Outlined.Circle
+    }
+    val description = when {
+        episode.rewatched -> "Watched again"
+        episode.watched && rewatchActive -> "Watched once, not yet rewatched"
+        episode.watched -> "Watched"
+        else -> "Not watched"
+    }
+    val tint = if (episode.watched && !episode.rewatched && rewatchActive) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else if (episode.watched) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1549,13 +2039,9 @@ private fun EpisodeRow(episode: SeasonEpisode, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            imageVector = if (episode.watched) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-            contentDescription = if (episode.watched) "Watched" else "Not watched",
-            tint = if (episode.watched) {
-                MaterialTheme.colorScheme.secondary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
             modifier = Modifier.size(22.dp),
         )
 
@@ -1570,6 +2056,7 @@ private fun EpisodeRow(episode: SeasonEpisode, onClick: () -> Unit) {
             val meta = listOfNotNull(
                 episode.runtimeMinutes?.let { "${it}m" },
                 formatEpisodeAirDate(episode.airDate),
+                "Watched again".takeIf { episode.rewatched },
             ).joinToString(" \u00b7 ")
             if (meta.isNotBlank()) {
                 Text(

@@ -60,6 +60,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_EPISODE_REMINDERS, false)
         set(value) = prefs.edit().putBoolean(KEY_EPISODE_REMINDERS, value).apply()
 
+    /** Show the rating/notes prompt after marking watched (issue #34). Off by default. */
+    var ratingAfterWatched: Boolean
+        get() = prefs.getBoolean(KEY_RATING_AFTER_WATCHED, false)
+        set(value) = prefs.edit().putBoolean(KEY_RATING_AFTER_WATCHED, value).apply()
+
     var reminderLeadMinutes: Int
         get() = prefs.getInt(KEY_REMINDER_LEAD_MINUTES, 1440)
         set(value) = prefs.edit().putInt(KEY_REMINDER_LEAD_MINUTES, value.coerceAtLeast(0)).apply()
@@ -431,6 +436,7 @@ class SettingsStore(context: Context) {
         private const val KEY_RECENT_SEARCHES = "recent_searches"
         private const val KEY_BROWSE_FILTER_PREFIX = "browse_filter_"
         private const val KEY_EPISODE_REMINDERS = "episode_reminders"
+        private const val KEY_RATING_AFTER_WATCHED = "rating_after_watched"
         private const val KEY_REMINDER_LEAD_MINUTES = "reminder_lead_minutes"
         private const val KEY_SELECTED_CATEGORIES = "selected_categories"
         private const val KEY_AVAILABLE_CATEGORIES = "available_categories"
