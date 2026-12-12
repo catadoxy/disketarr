@@ -23,8 +23,14 @@ data class StatisticsUiState(
     val overview: StatisticsOverview = StatisticsOverview(),
     /** Date range requested from Floppy. Default keeps the server preference. */
     val range: StatisticsRange = StatisticsRange.Default,
-    /** Media-type tabs hidden by the display-only filter. */
+    /** Media-type tabs hidden by the display filter. */
     val hiddenTypes: Set<String> = emptySet(),
+    /**
+     * Every type the last unscoped payload offered. Kept separately because a
+     * server-scoped payload only carries the selected type, while the filter
+     * menu must still list them all.
+     */
+    val availableTypes: List<StatisticsOverview.TypeStats> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
 ) {
@@ -36,6 +42,19 @@ data class StatisticsUiState(
         get() = overview.types
             .filter { it.type !in hiddenTypes }
             .ifEmpty { overview.types }
+
+    /**
+     * The single media type to ask Floppy for server-side (v26.12.10+), when
+     * exactly one tab is visible. Null — every type, or several — means an
+     * unscoped request and the display filter does the rest. Derived from
+     * [availableTypes] so it keeps working while the loaded payload is the
+     * scoped single-type one.
+     */
+    val serverMediaType: String?
+        get() {
+            val pool = availableTypes.ifEmpty { overview.types }
+            return pool.filter { it.type !in hiddenTypes }.singleOrNull()?.type
+        }
 }
 
 @HiltViewModel
@@ -47,6 +66,17 @@ class StatisticsViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(StatisticsUiState())
     val uiState: StateFlow<StatisticsUiState> = _uiState.asStateFlow()
+
+    /**
+     * Set when the server answers a scoped request with a 5xx (observed on a
+     * v26.12.10 instance whose scoped statistics path errors). For the rest of
+     * the session every request goes unscoped and the display filter narrows
+     * it, exactly as before server-side scoping existed.
+     */
+    private var scopedMediaTypeUnsupported = false
+
+    private fun effectiveMediaType(state: StatisticsUiState): String? =
+        if (scopedMediaTypeUnsupported) null else state.serverMediaType
 
     init {
         load()
@@ -67,32 +97,64 @@ class StatisticsViewModel @Inject constructor(
         load()
     }
 
-    /** Toggles one tab in the display-only media-type filter. */
+    /** Toggles one tab in the media-type filter. */
     fun toggleType(type: String) {
         val state = _uiState.value
-        if (state.overview.types.none { it.type == type }) return
-        if (type in state.hiddenTypes) {
-            _uiState.value = state.copy(hiddenTypes = state.hiddenTypes - type)
-            return
+        val knownTypes = state.availableTypes.ifEmpty { state.overview.types }
+        if (knownTypes.none { it.type == type }) return
+        val visibleKnown = knownTypes.filter { it.type !in state.hiddenTypes }
+        val newHidden = if (type in state.hiddenTypes) {
+            state.hiddenTypes - type
+        } else {
+            // Keep at least one tab visible.
+            if (visibleKnown.count { it.type != type } == 0) return
+            state.hiddenTypes + type
         }
-        // Keep at least one tab visible.
-        val remaining = state.visibleTypes.count { it.type != type }
-        if (remaining == 0) return
-        _uiState.value = state.copy(hiddenTypes = state.hiddenTypes + type)
+        applyHiddenTypes(state, newHidden)
     }
 
     fun showAllTypes() {
-        _uiState.value = _uiState.value.copy(hiddenTypes = emptySet())
+        val state = _uiState.value
+        if (state.hiddenTypes.isEmpty()) return
+        applyHiddenTypes(state, emptySet())
     }
+
+    private fun applyHiddenTypes(state: StatisticsUiState, newHidden: Set<String>) {
+        val updated = state.copy(hiddenTypes = newHidden)
+        _uiState.value = updated
+        // Crossing into or out of the single-visible-type case changes what
+        // must be fetched; inside a case the display filter alone is enough.
+        if (updated.serverMediaType != state.serverMediaType) {
+            if (updated.serverMediaType != null) {
+                // Do not leave all-types numbers under a single-type label
+                // while the scoped payload loads (as in selectRange).
+                _uiState.value = updated.copy(
+                    overview = StatisticsOverview(),
+                    loading = true,
+                    error = null,
+                )
+            }
+            load()
+        }
+    }
+
+    private fun statisticsCacheKey(range: StatisticsRange, mediaType: String?): String =
+        range.cacheKey + mediaType?.let { "|mt=$it" }.orEmpty()
 
     fun load(force: Boolean = false) {
         val requestedRange = _uiState.value.range
-        val rangeKey = requestedRange.cacheKey
+        val requestedMediaType = effectiveMediaType(_uiState.value)
+        val cacheKey = statisticsCacheKey(requestedRange, requestedMediaType)
 
         if (!force) {
-            appCache.statistics(rangeKey)?.let { cached ->
+            appCache.statistics(cacheKey)?.let { cached ->
                 _uiState.value = _uiState.value.copy(
                     overview = cached.value,
+                    availableTypes = if (requestedMediaType == null && cached.value.types.isNotEmpty()) {
+                        cached.value.types
+                    } else {
+                        _uiState.value.availableTypes
+                    },
                     loading = false,
                     error = null,
                 )
@@ -104,42 +166,88 @@ class StatisticsViewModel @Inject constructor(
 
         _uiState.value = _uiState.value.copy(loading = true, error = null)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { fetch(requestedRange) }
-            // A slower request for a previous range must not overwrite a newer
-            // selection.
-            if (_uiState.value.range.cacheKey != rangeKey) return@launch
+            val result = withContext(Dispatchers.IO) { fetch(requestedRange, requestedMediaType) }
+            // A slower request for a previous range/type must not overwrite a
+            // newer selection.
+            val currentKey = statisticsCacheKey(_uiState.value.range, effectiveMediaType(_uiState.value))
+            if (currentKey != cacheKey) return@launch
             result.fold(
                 onSuccess = { overview ->
-                    appCache.putStatistics(overview, rangeKey)
+                    appCache.putStatistics(overview, cacheKey)
                     _uiState.value = _uiState.value.copy(
                         overview = overview,
+                        availableTypes = if (requestedMediaType == null && overview.types.isNotEmpty()) {
+                            overview.types
+                        } else {
+                            _uiState.value.availableTypes
+                        },
                         loading = false,
                         error = null,
                     )
                 },
                 onFailure = { error ->
-                    val message = if (error is HttpException && error.code() == 403) {
-                        "Missing statistics:read permission for this API token."
+                    val httpCode = (error as? HttpException)?.code()
+                    if (requestedMediaType != null && httpCode != null && httpCode >= 500) {
+                        scopedMediaTypeUnsupported = true
+                        loadUnscopedFallback(requestedRange)
                     } else {
-                        error.message ?: "Could not load statistics"
+                        val message = if (httpCode == 403) {
+                            "Missing statistics:read permission for this API token."
+                        } else {
+                            error.message ?: "Could not load statistics"
+                        }
+                        // Keep whatever we already had on screen.
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            error = message,
+                        )
                     }
-                    // Keep whatever we already had on screen.
+                },
+            )
+        }
+    }
+
+    /**
+     * Re-fetches without a media type after a scoped request failed server-side.
+     * The display filter narrows the result, so the screen still shows the
+     * selected type — just without server-side scoping (notably Top Talent).
+     */
+    private fun loadUnscopedFallback(range: StatisticsRange) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { fetch(range, null) }
+            if (_uiState.value.range != range) return@launch
+            result.fold(
+                onSuccess = { overview ->
+                    appCache.putStatistics(overview, statisticsCacheKey(range, null))
+                    _uiState.value = _uiState.value.copy(
+                        overview = overview,
+                        availableTypes = if (overview.types.isNotEmpty()) {
+                            overview.types
+                        } else {
+                            _uiState.value.availableTypes
+                        },
+                        loading = false,
+                        error = null,
+                    )
+                },
+                onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
                         loading = false,
-                        error = message,
+                        error = error.message ?: "Could not load statistics",
                     )
                 },
             )
         }
     }
 
-    private suspend fun fetch(range: StatisticsRange): Result<StatisticsOverview> = runCatching {
+    private suspend fun fetch(range: StatisticsRange, mediaType: String?): Result<StatisticsOverview> = runCatching {
         val service: DisketarrApiService = repository.service()
         val payload = withTimeoutOrNull(30000) {
             service.getStatisticsOverview(
                 rangeName = range.rangeName,
                 startDate = range.startDate,
                 endDate = range.endDate,
+                mediaType = mediaType,
             )
         } ?: error("Statistics request timed out")
         payload.asStatisticsOverview()

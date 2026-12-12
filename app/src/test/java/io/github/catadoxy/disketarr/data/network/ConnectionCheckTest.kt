@@ -147,6 +147,7 @@ class ConnectionCheckTest {
             rangeName: String?,
             startDate: String?,
             endDate: String?,
+            mediaType: String?,
         ) = unsupported()
         override suspend fun searchMedia(
             mediaType: String,

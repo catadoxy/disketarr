@@ -77,7 +77,9 @@ fun StatisticsScreen() {
         StatisticsFilterBar(
             range = uiState.range,
             defaultRangeLabel = overview.rangeName,
-            types = overview.types,
+            // The menu always lists every known type, even while the loaded
+            // payload is scoped to one of them server-side.
+            types = uiState.availableTypes.ifEmpty { overview.types },
             hiddenTypes = uiState.hiddenTypes,
             onRangeSelected = viewModel::selectRange,
             onToggleType = viewModel::toggleType,

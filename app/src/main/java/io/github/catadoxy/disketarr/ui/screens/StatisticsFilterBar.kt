@@ -48,9 +48,9 @@ import java.time.ZoneOffset
 /**
  * Range and media-type controls for the Statistics screen.
  *
- * The media-type control only changes which tabs are rendered; Floppy has no
- * media-type query parameter on the statistics endpoint and still returns
- * every type in the payload.
+ * With exactly one media type visible the overview is fetched scoped to that
+ * type (Floppy v26.12.10+); with several, the unscoped payload is filtered
+ * client-side as before, which is also what older servers answer.
  */
 @Composable
 fun StatisticsFilterBar(
@@ -221,7 +221,7 @@ private fun TypeFilter(
                 )
             }
             Text(
-                text = "Only changes which tabs are shown.",
+                text = "Selecting one type fetches just that type.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),

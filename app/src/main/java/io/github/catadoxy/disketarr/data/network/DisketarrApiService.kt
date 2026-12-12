@@ -141,13 +141,16 @@ interface DisketarrApiService {
      * Omitting every parameter keeps Floppy's saved statistics defaults. A
      * predefined [rangeName] is resolved by the server in the account's
      * timezone; a custom range uses inclusive [startDate]/[endDate] values in
-     * `YYYY-MM-DD` form. The endpoint has no media-type filter parameter.
+     * `YYYY-MM-DD` form. [mediaType] (Floppy v26.12.10+) scopes the whole
+     * payload server-side to one bucket; older servers ignore the parameter
+     * and answer unscoped, which the caller then filters client-side.
      */
     @GET("api/v1/statistics/overview/")
     suspend fun getStatisticsOverview(
         @Query("range_name") rangeName: String? = null,
         @Query("start_date") startDate: String? = null,
         @Query("end_date") endDate: String? = null,
+        @Query("media_type") mediaType: String? = null,
     ): Map<String, Any?>
 
     @GET("api/v1/search/{media_type}/")
