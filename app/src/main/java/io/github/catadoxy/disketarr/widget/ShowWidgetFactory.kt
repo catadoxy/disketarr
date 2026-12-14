@@ -321,14 +321,17 @@ private fun formatDate(moment: ZonedDateTime): String =
     }
 
 /**
- * True when every aired episode is watched but more are still to come.
+ * True when no aired episode is left to watch.
  *
- * `episodes_left` counts the released episodes and `total_episodes_left` the
- * announced ones as well, so zero released and a positive total means the user
- * is caught up with nothing to watch right now. The widget lists what can be
- * watched, so such a show is left out of it until the next episode is out.
+ * `episodes_left` counts the released-but-unwatched episodes, so zero means
+ * there is nothing to watch right now — whether more is announced or not.
+ * The announced total is deliberately not consulted: both the list payload
+ * and (for unaired seasons) the season rows can report it as 0 while a
+ * further season exists (Fallout). The widget lists what can be watched, so
+ * such a show is left out until the next episode is out. Planning entries
+ * are untouched: a planned show's aired episodes are all unwatched by
+ * definition, and the "Planned" filter asks for exactly those rows.
  */
 internal fun SearchResult.isCaughtUpWithUpcoming(): Boolean =
     status == MediaStatus.IN_PROGRESS &&
-        episodesLeft != null && episodesLeft <= 0 &&
-        (totalEpisodesLeft ?: 0) > 0
+        episodesLeft != null && episodesLeft <= 0

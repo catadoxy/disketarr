@@ -8,6 +8,7 @@ import io.github.catadoxy.disketarr.data.SettingsStore
 import io.github.catadoxy.disketarr.data.model.FlexStringAdapterFactory
 import io.github.catadoxy.disketarr.data.model.LibraryType
 import io.github.catadoxy.disketarr.data.model.SearchResult
+import io.github.catadoxy.disketarr.data.model.SeasonSummary
 import io.github.catadoxy.disketarr.data.network.ApiClient
 import io.github.catadoxy.disketarr.data.network.DisketarrApiService
 import io.github.catadoxy.disketarr.viewmodel.AnimeLibraryMode
@@ -94,9 +95,11 @@ internal object ShowWidgetData {
                     }
                     // The same title can be filed in more than one library at once.
                     .distinctBy { "${it.source}|${it.mediaId}" }
-                    // Caught up, with only unreleased episodes left: there is
-                    // nothing to watch yet.
-                    .filterNot { it.isCaughtUpWithUpcoming() }
+                    // Caught-up filtering happens after enrichment below: the
+                    // list payload's left counts are 0/0 for a show like
+                    // Fallout whose remaining season only exists in the
+                    // seasons payload (unaired), so only the enriched counts
+                    // can tell "nothing to watch" from "ended".
             }
             else -> {
                 // The calendar answers one month at a time, in air-date order,
@@ -123,7 +126,15 @@ internal object ShowWidgetData {
         // no next_episode (and therefore no air date) for library shows.
         val prepared = if (config.type == "shows") enrichShows(service, fetched) else fetched
 
-        return sortItems(prepared, config.sort, config.direction).take(MAX_ROWS)
+        // Caught up, with only unreleased episodes left: there is nothing to
+        // watch yet. Checked on the enriched counts (see enrichShow).
+        val visible = if (config.type == "shows") {
+            prepared.filterNot { it.isCaughtUpWithUpcoming() }
+        } else {
+            prepared
+        }
+
+        return sortItems(visible, config.sort, config.direction).take(MAX_ROWS)
     }
 
     fun sortItems(
@@ -172,20 +183,34 @@ internal object ShowWidgetData {
         // wrong one hides the watched state.
         val seasonLibrary = LibraryType.seasonLibrary(item.libraryMediaType)
         val episodeLibrary = LibraryType.episodeLibrary(item.libraryMediaType)
-        val next = if (known?.seasonNumber != null && known.episodeNumber != null) {
-            known
-        } else {
+
+        // The list payload's left counts can be 0/0 for a caught-up show whose
+        // remaining season is unaired (the list does not count it), which
+        // makes the caught-up filter blind. Season rows are authoritative, so
+        // fetch them whenever the counts are missing or read as "nothing
+        // left" while the entry claims to be in progress.
+        val needsSummaries = known?.seasonNumber == null ||
+            known?.episodeNumber == null ||
+            item.episodesLeft == null ||
+            item.totalEpisodesLeft == null ||
+            (item.episodesLeft == 0 && (item.totalEpisodesLeft ?: 0) == 0)
+        val summaries = if (needsSummaries) {
             runCatching {
                 service.listSeasonsRaw(item.mediaType, item.source, item.mediaId, seasonLibrary)
                     .asSeasonSummaries()
-                    .mapNotNull { it.nextEpisode }
-                    .firstOrNull()
-            }.getOrNull() ?: return item
+            }.getOrNull().orEmpty()
+        } else {
+            emptyList()
         }
+        val counted = item.withSeasonLeftCounts(summaries)
 
-        val season = next.seasonNumber ?: return item.copy(nextEpisode = next)
-        val number = next.episodeNumber ?: return item.copy(nextEpisode = next)
-        if (next.airDate != null) return item.copy(nextEpisode = next)
+        val next = known?.takeIf { it.seasonNumber != null && it.episodeNumber != null }
+            ?: summaries.mapNotNull { it.nextEpisode }.firstOrNull()
+            ?: return counted
+
+        val season = next.seasonNumber ?: return counted.copy(nextEpisode = next)
+        val number = next.episodeNumber ?: return counted.copy(nextEpisode = next)
+        if (next.airDate != null) return counted.copy(nextEpisode = next)
 
         val airDate = runCatching {
             service.listSeasonEpisodesRaw(item.mediaType, item.source, item.mediaId, season, episodeLibrary)
@@ -194,7 +219,7 @@ internal object ShowWidgetData {
                 ?.airDate
         }.getOrNull()
 
-        return item.copy(nextEpisode = if (airDate == null) next else next.copy(airDate = airDate))
+        return counted.copy(nextEpisode = if (airDate == null) next else next.copy(airDate = airDate))
     }
 
     fun readCache(context: Context, appWidgetId: Int, type: String): List<SearchResult> {
@@ -232,6 +257,21 @@ internal object ShowWidgetData {
 
     private val itemsAdapter = moshi.adapter<List<SearchResult>>(
         Types.newParameterizedType(List::class.java, SearchResult::class.java),
+    )
+}
+
+/**
+ * Replaces the left counts with the season rows' totals. The seasons payload
+ * is the only place an unaired announced season shows up as left episodes;
+ * the list payload reports 0/0 for such shows.
+ */
+internal fun SearchResult.withSeasonLeftCounts(
+    summaries: List<SeasonSummary>,
+): SearchResult {
+    if (summaries.isEmpty()) return this
+    return copy(
+        episodesLeft = summaries.sumOf { it.episodesLeft ?: 0 },
+        totalEpisodesLeft = summaries.sumOf { it.totalEpisodesLeft ?: 0 },
     )
 }
 
